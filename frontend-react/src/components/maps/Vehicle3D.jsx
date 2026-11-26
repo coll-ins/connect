@@ -425,10 +425,10 @@ export default function Vehicle3D({
   onReady,
 }) {
   const [position, setPosition] = useState(null);
-  // Like Uber and Bolt, the bus is the size of the road under it: it shrinks as
-  // the map zooms out instead of staying huge on a street-sized map.
+  // Zooming out shrinks the bus only a little, so it stays easy to see on a
+  // projector or a phone.
   const [mapZoom, setMapZoom] = useState(() => map?.getZoom?.() ?? 17);
-  const size = Math.min(1.3, Math.max(0.25, 2 ** (mapZoom - 17)));
+  const size = Math.min(1.3, Math.max(0.85, 2 ** (mapZoom - 17)));
   useEffect(() => {
     if (!map) return undefined;
     const sync = () => setMapZoom(map.getZoom());
