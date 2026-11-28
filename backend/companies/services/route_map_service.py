@@ -1,6 +1,6 @@
 from django.db import transaction
 
-from companies.models import Route, PickupStage
+from companies.models import Route, PickupStage, default_main_stage
 from .map_service import (
     geocode_place,
     build_route_geometry,
@@ -139,5 +139,6 @@ def configure_route_map(route_id):
                 source_ref=stage["source_ref"],
             )
         )
+    default_main_stage(route.id)
 
     return route, created_stages

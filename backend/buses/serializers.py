@@ -6,6 +6,10 @@ from bookings.seats import OTHER, VEHICLES
 
 from .models import Bus, fleet_key
 
+FLEET_NUMBER_CHARS = ('Use the letters A-Z and the digits 0-9 for the fleet number, '
+                      'at most 20 of them (spaces and dashes do not count).')
+FLEET_NUMBER_TAKEN = ('Another bus in your company already has this fleet number '
+                      '(case, spaces and dashes do not count).')
 
 class BusSerializer(serializers.ModelSerializer):
     company_name = serializers.CharField(
@@ -91,15 +95,15 @@ class BusSerializer(serializers.ModelSerializer):
                 'Bus number is required.'
             )
 
-        company_id = self.context.get('company_id') or getattr(self.instance, 'company_id', None)
         key = fleet_key(value)
+        if key is None:
+            # The QR code and the public page use this key: it must exist.
+            raise serializers.ValidationError(FLEET_NUMBER_CHARS)
+        company_id = self.context.get('company_id') or getattr(self.instance, 'company_id', None)
         clash = Bus.objects.filter(company_id=company_id, fleet_key=key)
         if self.instance:
             clash = clash.exclude(pk=self.instance.pk)
-        if key and company_id and clash.exists():
-            raise serializers.ValidationError(
-                'Another bus in your company already has this fleet number '
-                '(case, spaces and dashes do not count).'
-            )
+        if company_id and clash.exists():
+            raise serializers.ValidationError(FLEET_NUMBER_TAKEN)
 
         return value

@@ -1,4 +1,4 @@
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -13,8 +13,18 @@ from companies.models import Company, Trip
 from connect.ids import parse_id
 from users.permissions import can_manage_company
 
-from .models import Bus
-from .serializers import BusSerializer
+from .models import Bus, fleet_key
+from .serializers import FLEET_NUMBER_TAKEN, BusSerializer
+
+
+def _clash(company_id, data, exclude_pk=None):
+    """400 body for a save that lost a race to another bus: the unique fleet
+    number or plate was taken after validation passed."""
+    key = fleet_key(data.get('bus_number'))
+    if key and Bus.objects.filter(company_id=company_id, fleet_key=key).exclude(pk=exclude_pk).exists():
+        return Response({'bus_number': [FLEET_NUMBER_TAKEN]}, status=status.HTTP_400_BAD_REQUEST)
+    return Response({'registration_number': ['A bus with this number plate already exists.']},
+                    status=status.HTTP_400_BAD_REQUEST)
 
 
 COMPANY_STAFF_ROLES = {
@@ -152,7 +162,11 @@ def bus_list(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    bus = serializer.save(company=company)
+    try:
+        with transaction.atomic():
+            bus = serializer.save(company=company)
+    except IntegrityError:
+        return _clash(company.id, serializer.validated_data)
 
     return Response(
         BusSerializer(bus).data,
@@ -261,7 +275,11 @@ def bus_detail(request, bus_id):
                         status=status.HTTP_409_CONFLICT,
                     )
         serializer.instance = locked
-        bus = serializer.save()
+        try:
+            with transaction.atomic():
+                bus = serializer.save()
+        except IntegrityError:
+            return _clash(locked.company_id, serializer.validated_data, exclude_pk=locked.pk)
         # Seats on its open trips and schedules follow the bus.
         for trip in upcoming:
             trip.save(update_fields=['capacity'])

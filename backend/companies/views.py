@@ -17,7 +17,7 @@ from users.permissions import (
 )
 from wallets.models import Wallet
 from .fleet import driver_bus, lock_bus
-from .models import Company, Route, Trip, PickupStage
+from .models import Company, Route, Trip, PickupStage, default_main_stage
 from .serializers import CompanySerializer, RouteSerializer, TripSerializer, PickupStageSerializer
 from users.identity import is_driver_account_for
 from connect.ids import parse_id
@@ -1063,6 +1063,9 @@ def create_pickup_stage(request, route_id):
             route.pickup_stages.filter(order__gte=new_order).update(order=F('order') + 1)
         extra = {'order': new_order} if new_order is not None else {}
         stage = serializer.save(route=route, source='manual', **extra)
+        if 'stage_type' not in request.data:  # an explicit main/stop from the manager stands
+            default_main_stage(route.id)
+    stage.refresh_from_db()
 
     return Response(
         PickupStageSerializer(stage).data,
