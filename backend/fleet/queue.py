@@ -292,6 +292,11 @@ class _Round:
     def settle(self):
         """Time rules, the top-2 rule and promotion of the front bus."""
         now = self.now
+        if self.stage.stage_type != 'main' or not self.stage.is_active:
+            # The stage was closed or lost its main role: free its buses to queue elsewhere.
+            for e in self.live():
+                self.end(e, 'lapsed', 'lapsed', reason='Stage is no longer a main stage')
+            return
         for e in self.live():
             if e.state == 'reserved' and e.reserved_until and now >= e.reserved_until:
                 self.end(e, 'lapsed', 'lapsed', reason='Reservation ran out')
@@ -327,8 +332,10 @@ class _Round:
         transaction.on_commit(lambda: _after_commit(stage, promoted, drivers))
 
 
-def needs_round(entries, now):
+def needs_round(entries, now, stage=None):
     live = [e for e in entries if e.state in LIVE]
+    if live and stage is not None and (stage.stage_type != 'main' or not stage.is_active):
+        return True
     for i, e in enumerate(live):
         if e.state == 'reserved' and (i < 2 or (e.reserved_until and now >= e.reserved_until)):
             return True
@@ -531,7 +538,7 @@ def advance(stage, settings, now=None, entries=None):
     now = now or timezone.now()
     if entries is None:
         entries = list(StageQueueEntry.objects.filter(stage=stage, state__in=LIVE).order_by('seq', 'id'))
-    if not needs_round(entries, now):
+    if not needs_round(entries, now, stage):
         return False
     with transaction.atomic():
         rnd = _Round(stage.pk, settings, now)

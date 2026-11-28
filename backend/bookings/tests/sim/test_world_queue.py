@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from buses.models import Bus
-from companies.models import PickupStage
+from companies.models import PickupStage, default_main_stage
 from fleet.models import LIVE, CompanyFleetSettings, QueueEvent, StageQueueEntry
 from fleet.tests.world import M_PER_DEG, queue_problems
 
@@ -34,9 +34,14 @@ class WorldQueueTests(SimCase):
         for ci, (lat, lng) in enumerate(POINTS):
             company, route = self.ready_route(ci, 0, index=ci)
             CompanyFleetSettings.objects.create(company=company, queue_enabled=True)
+            # One main stage per route, chosen the way the app chooses it: the first active stage.
+            PickupStage.objects.filter(route=route).update(stage_type='stop')
             stage = PickupStage.objects.create(
-                route=route, name=f'SIM queue stage {ci + 1}', order=0, is_active=True, stage_type='main',
+                route=route, name=f'SIM queue stage {ci + 1}', order=0, is_active=True,
                 radius_m=150, latitude=Decimal(str(lat)), longitude=Decimal(str(lng)))
+            default_main_stage(route.pk)
+            stage.refresh_from_db()
+            self.assertEqual(list(route.pickup_stages.filter(stage_type='main')), [stage])
             buses = []
             for k in range(3):
                 bus = Bus.objects.create(company=company, bus_number=f'Q{ci}{k}SIM', capacity=14)

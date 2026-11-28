@@ -651,6 +651,23 @@ class HookSafetyTests(QueueWorld, TestCase):
         self.fix(d, 0, at=0)
         self.assertFalse(StageQueueEntry.objects.exists())
 
+    def test_closing_a_main_stage_frees_its_buses_to_queue_elsewhere(self):
+        from companies.models import PickupStage, default_main_stage
+        from decimal import Decimal
+        a = self.bus()
+        self.fix(a, 0, at=0)
+        lat, _ = north(5000)
+        other = PickupStage.objects.create(route=self.route, name='Rongai', order=2, longitude=self.stage.longitude,
+                                           latitude=Decimal(str(round(lat, 6))))
+        PickupStage.objects.filter(pk=self.stage.pk).update(is_active=False)
+        default_main_stage(self.route.pk)                         # the next active stage becomes main
+        other.refresh_from_db()
+        self.assertEqual(other.stage_type, 'main')
+        self.fix(a, 10, at=30)
+        self.assertEqual(self.entry(a).state, 'lapsed')
+        self.fix(a, 5000, at=1000)
+        self.assertEqual((self.entry(a).stage_id, self.entry(a).state), (other.pk, 'present'))
+
     def test_stop_stages_never_get_a_queue(self):
         self.stage.stage_type = 'stop'
         self.stage.save()
