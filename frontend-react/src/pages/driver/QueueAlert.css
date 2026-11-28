@@ -1,0 +1,50 @@
+.qa-card { display: grid; gap: 12px; margin: 0 0 12px; padding: 16px 20px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--text); }
+.qa-card h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.qa-place { margin: 0; display: flex; align-items: center; gap: 16px; }
+.qa-place > span:last-child { display: grid; gap: 2px; }
+.qa-place span span { color: var(--text-2); font-size: 14px; }
+.qa-rank { min-width: 48px; font-size: 36px; font-weight: 600; line-height: 1.1; color: var(--primary-text); text-align: center; }
+.qa-hint { margin: 0; color: var(--text-2); }
+.qa-stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.qa-stages li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.qa-btn { min-height: 44px; }
+.qa-error { margin: 0; color: var(--danger-text); font-weight: 600; }
+
+/* The one loud screen: in sunlight at a busy stage it must be impossible to miss. */
+.qa-takeover {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 16px;
+  padding: 32px 24px;
+  background: var(--primary);
+  color: var(--primary-ink);
+  text-align: center;
+  animation: qa-in var(--dur-base) var(--ease);
+}
+/* Rendered on document.body, outside the portal's own text colours. */
+.qa-takeover h2 { margin: 0; color: var(--primary-ink); font-size: 36px; line-height: 1.1; font-weight: 700; }
+.qa-takeover p { margin: 0; color: var(--primary-ink); font-size: 20px; }
+.qa-takeover .qa-takeover-plate { padding: 8px 20px; border: 2px solid var(--primary-ink); border-radius: 8px; font-size: 30px; font-weight: 700; letter-spacing: 0.04em; }
+.qa-takeover-btn {
+  min-height: 64px;
+  width: min(100%, 400px);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--primary-ink);
+  color: var(--primary);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease);
+}
+.qa-takeover-btn:active { transform: scale(0.98); }
+.qa-takeover-btn:disabled { opacity: 0.7; cursor: progress; }
+.qa-takeover-btn:focus-visible { outline: 3px solid var(--primary-ink); outline-offset: 4px; }
+.qa-takeover .qa-takeover-error { font-size: 16px; font-weight: 600; }
+
+@keyframes qa-in { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: none; } }

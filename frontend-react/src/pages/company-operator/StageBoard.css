@@ -1,0 +1,86 @@
+.sb { display: grid; gap: 16px; color: var(--text); }
+.sb-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.sb-head h2 { margin: 0 0 4px; font-size: 24px; font-weight: 600; }
+.sb-head p { margin: 0; max-width: 65ch; color: var(--text-2); }
+.sb-stage-pick { min-width: 240px; }
+
+.sb-field { display: grid; gap: 4px; }
+.sb-field > span { font-size: 14px; font-weight: 600; color: var(--text-2); }
+.sb-field small { color: var(--text-3); font-size: 12px; }
+.sb-empty, .sb-advice-quiet { margin: 0; color: var(--text-2); }
+.sb-off {
+  margin: 0; padding: 12px 16px; border: 1px solid var(--border);
+  border-radius: var(--radius-control); background: var(--surface-2); color: var(--text-2);
+}
+
+.sb-advice { display: grid; gap: 4px; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+.sb-advice strong { font-size: 16px; }
+.sb-advice span { color: var(--text-2); }
+.sb-advice small { color: var(--text-3); font-size: 12px; }
+.sb-advice-go { border-color: rgb(var(--success-rgb) / 0.6); background: rgb(var(--success-rgb) / 0.1); }
+.sb-advice-go strong { color: var(--success-text); }
+
+.sb-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.sb-toolbar strong { font-size: 18px; }
+.sb-toolbar span { color: var(--text-2); }
+.sb-toolbar .btn { margin-left: auto; min-height: 44px; }
+
+/* The line: rank, fleet plate, what the bus is doing. */
+.sb-line { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sb-row {
+  display: grid;
+  grid-template-columns: 40px minmax(96px, auto) 1fr auto auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.sb-row-front { border-color: rgb(var(--primary-rgb) / 0.7); background: var(--primary-deep); }
+.sb-row-reserved { background: var(--bg); border-style: dashed; }
+.sb-row-alarm { border-color: var(--danger); background: rgb(var(--danger-rgb) / 0.14); }
+.sb-rank { font-size: 24px; font-weight: 600; text-align: center; color: var(--text-2); }
+.sb-row-front .sb-rank { color: var(--primary-text); }
+.sb-plate {
+  justify-self: start;
+  padding: 4px 12px;
+  border: 1px solid rgb(var(--primary-rgb) / 0.55);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--primary-text);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.sb-main { display: grid; gap: 2px; min-width: 0; }
+.sb-main strong { font-size: 16px; }
+.sb-main span { color: var(--text-2); font-size: 14px; overflow-wrap: anywhere; }
+.sb-flags { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); }
+.sb-alarm { display: inline-flex; align-items: center; gap: 4px; color: var(--danger-text); font-weight: 600; }
+.sb-waiting { color: var(--primary-text); font-size: 14px; }
+.sb-change { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+
+.sb-log { border-top: 1px solid var(--border); padding-top: 12px; }
+.sb-log summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.sb-log ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.sb-log li { display: grid; grid-template-columns: 56px 1fr auto; gap: 8px; color: var(--text-2); font-size: 14px; }
+.sb-log time { color: var(--text-3); }
+.sb-log b { color: var(--text); }
+
+.sb-form { display: grid; gap: 16px; }
+.sb-form h3 { margin: 0; }
+.sb-choice { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.sb-choice legend { font-weight: 600; margin-bottom: 4px; }
+.sb-choice label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.sb-error { margin: 0; color: var(--danger-text); font-weight: 600; }
+.sb-actions { display: flex; gap: 8px; }
+.sb-actions .btn { flex: 1; min-height: 44px; }
+
+@media (max-width: 640px) {
+  .sb-row { grid-template-columns: 32px auto 1fr; }
+  .sb-flags, .sb-change { grid-column: 2 / -1; }
+  .sb-change { justify-self: start; }
+  .sb-toolbar .btn { margin-left: 0; width: 100%; }
+}

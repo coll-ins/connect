@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ListOrdered,
   AlertCircle,
   Bell,
   Bus,
@@ -20,6 +21,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../../api';
 import AsyncPanel from '../../components/ui/AsyncPanel';
 import SeatSummary from './SeatSummary';
+import StageBoard from './StageBoard';
 import { walkInDesk } from '../../utils/seatSummary';
 import Modal from '../../components/ui/Modal';
 import useAsyncData from '../../hooks/useAsyncData';
@@ -44,6 +46,7 @@ const sectionByPath = {
   '/company-operator/drivers': 'drivers',
   '/company-operator/capacity': 'capacity',
   '/company-operator/operations': 'operations',
+  '/company-operator/queue': 'queue',
   // The sidebar's Boarding link: walk-in Book & board lives on the capacity desk.
   '/company-operator/boarding': 'capacity',
 };
@@ -55,6 +58,7 @@ const pathBySection = {
   drivers: '/company-operator/drivers',
   capacity: '/company-operator/capacity',
   operations: '/company-operator/operations',
+  queue: '/company-operator/queue',
 };
 
 const formatDate = (value) => {
@@ -158,6 +162,7 @@ const navigation = [
   { id: 'drivers', label: DRIVERS_LABEL, icon: Users },
   { id: 'capacity', label: 'Capacity', icon: Bus },
   { id: 'operations', label: 'Operations', icon: Activity },
+  { id: 'queue', label: 'Stage queue', icon: ListOrdered },
 ];
 
 function OperatorShell({
@@ -1899,6 +1904,9 @@ export default function CompanyOperatorDashboard() {
 
       case 'operations':
         return renderOperations();
+
+      case 'queue':
+        return <StageBoard />;
 
       case 'overview':
       default:

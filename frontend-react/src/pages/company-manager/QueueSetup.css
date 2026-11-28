@@ -1,0 +1,45 @@
+.qs { display: grid; gap: 12px; color: var(--text); }
+.qs h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.qs-lead { margin: 0; max-width: 65ch; color: var(--text-2); }
+.qs-form { display: grid; gap: 16px; }
+.qs-field { display: grid; align-content: start; gap: 4px; }
+.qs-field > span { font-size: 14px; font-weight: 600; color: var(--text-2); }
+.qs-field small { color: var(--text-3); font-size: 12px; }
+.qs-route { max-width: 360px; }
+.qs-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.qs-switch { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+.qs-switch input { width: 24px; height: 24px; margin: 0; accent-color: var(--primary); flex: none; }
+.qs-switch span { display: grid; gap: 4px; }
+.qs-switch small { color: var(--text-2); }
+.qs-error { margin: 0; color: var(--danger-text); font-weight: 600; }
+.qs-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.qs-actions .btn { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+
+.qs-bands { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.qs-band {
+  display: grid;
+  grid-template-columns: minmax(0, 2.4fr) repeat(2, minmax(136px, 1fr)) repeat(3, minmax(96px, 1fr)) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.qs-days { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; border: 0; }
+.qs-days legend { font-size: 14px; font-weight: 600; color: var(--text-2); margin-bottom: 4px; }
+.qs-days label {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; min-height: 44px; padding: 0 8px;
+  border: 1px solid var(--border-input); border-radius: var(--radius-control);
+  cursor: pointer; font-size: 14px; color: var(--text-2);
+}
+.qs-days label.on { border-color: var(--primary); background: var(--primary-deep); color: var(--primary-text); }
+.qs-days input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.qs-days label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.qs-remove { min-height: 44px; min-width: 44px; }
+
+@media (max-width: 900px) {
+  .qs-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .qs-days { grid-column: 1 / -1; }
+}

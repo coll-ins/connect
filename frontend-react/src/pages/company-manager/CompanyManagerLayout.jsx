@@ -6,6 +6,7 @@ import {
   CalendarDays,
   ClipboardList,
   Gauge,
+  ListOrdered,
   MapPin,
   Menu,
   Package,
@@ -14,6 +15,7 @@ import {
   Route,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Users,
   WalletCards,
   LogOut,
@@ -39,6 +41,8 @@ const nav = [
   { label: 'Pricing', path: '/company-manager/pricing', icon: WalletCards },
   { label: 'Revenue', path: '/company-manager/revenue', icon: BarChart3 },
   { label: 'Bus & stage codes', path: '/company-manager/fleet-qr', icon: QrCode },
+  { label: 'Stage queue', path: '/company-manager/stage-queue', icon: ListOrdered },
+  { label: 'Queue setup', path: '/company-manager/queue-setup', icon: SlidersHorizontal },
   { label: 'Settings', path: '/company-manager/settings', icon: Settings },
 ];
 
@@ -49,8 +53,8 @@ export default function CompanyManagerLayout() {
   const closeMenu = () => setOpen(false);
 
   const management = nav.slice(0, 12);
-  const operations = nav.slice(12, 16);
-  const settings = nav[16];
+  const operations = nav.slice(12, -1);
+  const settings = nav[nav.length - 1];
 
   return (
     <div className="company-management-page">

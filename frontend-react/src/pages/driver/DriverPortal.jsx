@@ -21,6 +21,7 @@ import DriverJobs from "./DriverJobs";
 import "./DriverPortal.css";
 import SeatMap from "../../components/SeatMap";
 import { DRIVER_LABEL } from '../../utils/roleLabels';
+import QueueAlert from "./QueueAlert";
 
 const SERVICE_TIME_ZONE = "Africa/Nairobi";
 
@@ -522,6 +523,8 @@ export default function DriverPortal() {
               <p>{PAGE_DESCRIPTIONS[title]}</p>
             </div>
           </div>
+
+          {driver && <QueueAlert driverId={driver.id} />}
 
           {flash && (
             <div role={flash.ok ? "status" : "alert"} style={{margin:"0 0 12px",padding:"12px 14px",borderRadius:12,fontWeight:700,color:flash.ok ? "var(--primary-ink)" : "#fff",background:flash.ok ? "var(--success)" : "var(--danger-fill)",display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
