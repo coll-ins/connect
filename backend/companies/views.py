@@ -1100,7 +1100,9 @@ def manage_pickup_stage(request, stage_id):
         from django.db.models import ProtectedError
         try:
             with transaction.atomic():
+                route_id = stage.route_id
                 stage.delete()
+                default_main_stage(route_id)
         except ProtectedError:
             return Response(
                 {'error': 'This stage is used by parcels and cannot be deleted. '
@@ -1133,6 +1135,9 @@ def manage_pickup_stage(request, stage_id):
         )
 
     stage = serializer.save()
+    if 'is_active' in serializer.validated_data:
+        # Deactivating the main stage hands the role to the next active stage.
+        default_main_stage(stage.route_id)
 
     return Response(
         PickupStageSerializer(stage).data,
@@ -1200,6 +1205,7 @@ def deactivate_pickup_stage(request, stage_id):
 
     stage.is_active = False
     stage.save(update_fields=['is_active'])
+    default_main_stage(stage.route_id)
 
     return Response(
         {

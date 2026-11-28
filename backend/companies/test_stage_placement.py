@@ -87,3 +87,15 @@ class StagePlacementTests(APITestCase):
         PickupStage.objects.filter(route=self.route).delete()
         r = self.add('Kencom', '-1.29')
         self.assertEqual(r.json()['stage_type'], 'main')
+
+    def test_removing_or_closing_the_main_stage_hands_main_to_the_next(self):
+        PickupStage.objects.filter(route=self.route, name='S1').update(stage_type='main')
+        s1 = PickupStage.objects.get(route=self.route, name='S1')
+        self.client.force_authenticate(self.mgr)
+        r = self.client.patch(f'/api/companies/pickup-stages/{s1.id}/', {'is_active': False}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self.mains(), ['S2'])
+        s2 = PickupStage.objects.get(route=self.route, name='S2')
+        r = self.client.delete(f'/api/companies/pickup-stages/{s2.id}/')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self.mains(), ['S3'])
