@@ -18,7 +18,7 @@ from companies.models import PickupStage, default_main_stage
 from fleet.models import LIVE, CompanyFleetSettings, QueueEvent, StageQueueEntry
 from fleet.tests.world import M_PER_DEG, queue_problems
 
-from .base import SimCase
+from .base import POSTGRES, SimCase
 
 # Two synthetic main stages, well away from the synthetic route stages near Kencom.
 POINTS = [(-1.2195, 36.8869), (-1.3000, 36.7600)]
@@ -105,10 +105,16 @@ class WorldQueueTests(SimCase):
         n0 = [b.bus.bus_number for b in w0['buses']]
         n1 = [b.bus.bus_number for b in w1['buses']]
 
-        # Join: the first two buses of both companies arrive at the same instant.
+        # Join: the first two buses of both companies arrive at the same instant
+        # (one after the other on SQLite, which has no row locks).
         self.at(0)
-        _, errors = self.run_threads([lambda w=w, k=k: self.gps(w, k, 5 * k) for w in self.worlds for k in (0, 1)])
-        self.assertEqual(errors, [])
+        arrivals = [lambda w=w, k=k: self.gps(w, k, 5 * k) for w in self.worlds for k in (0, 1)]
+        if POSTGRES:
+            _, errors = self.run_threads(arrivals)
+            self.assertEqual(errors, [])
+        else:
+            for arrive in arrivals:
+                arrive()
         for w, n in ((w0, n0), (w1, n1)):
             line = self.line(w)
             self.assertEqual(sorted(line), [(n[0], 'present'), (n[1], 'present')])
