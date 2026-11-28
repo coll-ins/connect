@@ -26,6 +26,7 @@ import { nextStageAhead, stagesAlongRoute } from '../../components/maps/wazeNav'
 import { buildRoute as buildRoadRoute, snapToRoute as snapPointToRoute } from '../../components/maps/route';
 import { stopIcon } from '../../components/maps/StopMarker';
 import { webglOk } from '../../components/maps/webgl';
+import { holdDuringZoom } from '../../components/maps/holdDuringZoom';
 import {
   estimateBusSpeedKmh,
   OFF_ROUTE_KM,
@@ -795,6 +796,10 @@ export default function PassengerLiveMap({
   };
 
   const vehicleMarkerRef = useRef(null);
+  // Keeps the moving bus on its road while the map zooms.
+  const holdVehicleMarker = useCallback((marker) => {
+    vehicleMarkerRef.current = holdDuringZoom(marker);
+  }, []);
   const vehicleHeadingRef = useRef(0);
   const [bus3DReady, setBus3DReady] = useState(false);
   const markBus3DReady = useCallback(() => setBus3DReady(true), []);
@@ -1594,7 +1599,7 @@ export default function PassengerLiveMap({
 
           {tripIsLive && shownBusPosition && (
             <Marker
-              ref={vehicleMarkerRef}
+              ref={holdVehicleMarker}
               position={shownBusPosition}
               icon={vehicleIcon}
               opacity={bus3DReady ? 0 : 1}

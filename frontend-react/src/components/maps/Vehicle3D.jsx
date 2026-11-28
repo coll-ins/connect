@@ -15,6 +15,7 @@ import {
 import { useThree } from '@react-three/fiber';
 import { createPortal } from 'react-dom';
 import Leaflet from 'leaflet';
+import { holdDuringZoom } from './holdDuringZoom';
 
 extend({ RoundedBoxGeometry });
 
@@ -482,6 +483,7 @@ export default function Vehicle3D({
       keyboard: false,
       zIndexOffset: 100000,
     }).addTo(map);
+    holdDuringZoom(marker);
     markerRef.current = marker;
     setHost(marker.getElement());
     return () => {
@@ -492,7 +494,9 @@ export default function Vehicle3D({
     // The effect below moves the marker; only its existence is keyed here.
   }, [map, tilted, hasBus]);
 
-  useEffect(() => {
+  // Layout effect: the marker moves in the same commit as the props, not a
+  // frame later. holdDuringZoom keeps it on its road through a zoom.
+  useLayoutEffect(() => {
     if (hasBus) markerRef.current?.setLatLng([busLat, busLng]);
   }, [hasBus, busLat, busLng, host]);
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { MapContainer, Marker, Popup, Polyline, CircleMarker, useMap } from 'react-leaflet';
 import BaseTileLayer from './BaseTileLayer';
 import L from 'leaflet';
@@ -20,6 +20,7 @@ import { nextStageAhead, stagesAlongRoute } from './wazeNav';
 
 import RoadLayer from './RoadLayer';
 import { buildRoute, snapStages } from './route';
+import { holdDuringZoom } from './holdDuringZoom';
 import './Stage3D.css';
 import { Armchair, MapPin, Phone, Ticket, UserRound } from 'lucide-react';
 const DEFAULT_CENTER = [-1.286389, 36.817223];
@@ -427,6 +428,10 @@ export default function ConnectMap({
   }, [stageMarkers]);
 
   const vehicleMarkerRef = useRef(null);
+  // Keeps the moving bus on its road while the map zooms.
+  const holdVehicleMarker = useCallback((marker) => {
+    vehicleMarkerRef.current = holdDuringZoom(marker);
+  }, []);
   const vehicleHeadingRef = useRef(0);
 
   useEffect(() => {
@@ -730,7 +735,7 @@ export default function ConnectMap({
          */}
         {showDriver && matchedPosition && (
           <Marker
-            ref={vehicleMarkerRef}
+            ref={holdVehicleMarker}
             position={matchedPosition}
             icon={driverIcon}
             title="Bus"
