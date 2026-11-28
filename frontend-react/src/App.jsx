@@ -42,6 +42,8 @@ const Landing = lazy(() => import('./pages/landing/Landing'));
 
 const PassengerDashboard = lazy(() => import('./pages/passenger/PassengerDashboard'));
 const PassengerMapPage = lazy(() => import('./pages/passenger/PassengerMapPage'));
+const BusPage = lazy(() => import('./pages/passenger/BusPage'));
+const StagePage = lazy(() => import('./pages/passenger/StagePage'));
 const PaymentReturn = lazy(() => import('./pages/passenger/PaymentReturn'));
 const DeliveryList = lazy(() => import('./pages/passenger/DeliveryPages').then(m => ({ default: m.DeliveryList })));
 const DeliveryDetail = lazy(() => import('./pages/passenger/DeliveryPages').then(m => ({ default: m.DeliveryDetail })));
@@ -131,6 +133,8 @@ function AppRoutes() {
       <Route path="/signup" element={<Signup />} />
       <Route path="/legal" element={<Navigate to="/legal/terms" replace />} />
       <Route path="/legal/:slug" element={<LegalPage />} />
+      <Route path="/b/:companyId/:fleet" element={<BusPage />} />
+      <Route path="/s/:companyId/:stage" element={<StagePage />} />
 
       <Route path="/passenger/*" element={<PassengerRoutes />} />
 

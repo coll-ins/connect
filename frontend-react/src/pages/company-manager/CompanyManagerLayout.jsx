@@ -9,6 +9,7 @@ import {
   MapPin,
   Menu,
   Package,
+  QrCode,
   CarFront,
   Route,
   Settings,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import './CompanyManagerLayout.css';
+import { DRIVERS_LABEL } from '../../utils/roleLabels';
 
 const nav = [
   { label: 'Overview', path: '/company-manager', icon: Gauge, end: true },
@@ -28,7 +30,7 @@ const nav = [
   { label: 'Trips', path: '/company-manager/trips', icon: CalendarDays },
   { label: 'Service templates', path: '/company-manager/services', icon: CalendarDays },
   { label: 'Weekly reports', path: '/company-manager/reports', icon: BarChart3 },
-  { label: 'Drivers', path: '/company-manager/drivers', icon: Users },
+  { label: DRIVERS_LABEL, path: '/company-manager/drivers', icon: Users },
   { label: 'Operators', path: '/company-manager/operators', icon: ShieldCheck },
   { label: 'Bookings', path: '/company-manager/bookings', icon: ClipboardList },
   { label: 'Parcels', path: '/company-manager/parcels', icon: Package },
@@ -36,6 +38,7 @@ const nav = [
   { label: 'Seats & Capacity', path: '/company-manager/capacity', icon: Bus },
   { label: 'Pricing', path: '/company-manager/pricing', icon: WalletCards },
   { label: 'Revenue', path: '/company-manager/revenue', icon: BarChart3 },
+  { label: 'Bus & stage codes', path: '/company-manager/fleet-qr', icon: QrCode },
   { label: 'Settings', path: '/company-manager/settings', icon: Settings },
 ];
 
@@ -46,8 +49,8 @@ export default function CompanyManagerLayout() {
   const closeMenu = () => setOpen(false);
 
   const management = nav.slice(0, 12);
-  const operations = nav.slice(12, 15);
-  const settings = nav[15];
+  const operations = nav.slice(12, 16);
+  const settings = nav[16];
 
   return (
     <div className="company-management-page">

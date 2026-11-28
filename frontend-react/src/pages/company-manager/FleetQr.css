@@ -1,0 +1,33 @@
+.fleet-qr { display: grid; gap: 24px; padding: 24px; color: var(--text); }
+.fleet-qr-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.fleet-qr-head h1 { margin: 0 0 4px; font-size: 24px; font-weight: 600; }
+.fleet-qr-head p { margin: 0; max-width: 60ch; color: var(--text-2); }
+.fleet-qr-print { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+.fleet-qr h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
+.fleet-qr-empty { margin: 0; color: var(--text-2); }
+
+.fleet-qr-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.fleet-qr-card {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  text-align: center;
+}
+.fleet-qr-card img { background: #fff; border-radius: 6px; }
+.fleet-qr-card span { color: var(--text-2); font-size: 14px; }
+.fleet-qr-number { font-size: 24px; font-weight: 700; letter-spacing: 0.04em; overflow-wrap: anywhere; }
+
+/* Paper: black on white, nothing but the codes. */
+@media print {
+  .company-sidebar, .company-sidebar-overlay, .company-management-topbar, .fleet-qr-head p, .fleet-qr-print { display: none !important; }
+  body, .company-management-page, .company-management-main { background: #fff !important; }
+  .fleet-qr { padding: 0; color: #000; }
+  .fleet-qr h1, .fleet-qr h2 { color: #000; }
+  .fleet-qr-grid { grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .fleet-qr-card { break-inside: avoid; border: 1px solid #000; background: #fff; color: #000; }
+  .fleet-qr-card span { color: #000; }
+}

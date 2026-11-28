@@ -3,6 +3,7 @@ import CompanyManagerLayout from './CompanyManagerLayout';
 import CompanyManagerOverview from './CompanyManagerOverview';
 import CompanyManagerSection from './CompanyManagerSection';
 import { ManagerParcels, ManagerCharters } from './ManagerServices';
+import FleetQr from './FleetQr';
 import RoutePlanner from './RoutePlanner';
 import ServiceTemplateManager from './ServiceTemplateManager';
 import WeeklyReports from './WeeklyReports';
@@ -68,6 +69,7 @@ export default function CompanyManagerRoutes() {
 
         <Route path="parcels" element={<ManagerParcels />} />
         <Route path="route-planner" element={<RoutePlanner />} />
+        <Route path="fleet-qr" element={<FleetQr />} />
 
         <Route path="charters" element={<ManagerCharters />} />
 

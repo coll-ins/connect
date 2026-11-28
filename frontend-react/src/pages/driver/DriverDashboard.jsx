@@ -19,6 +19,7 @@ import { apiRequest } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import ConnectMap from '../../components/maps/ConnectMap';
 import useBookingLiveLocation from '../../hooks/useBookingLiveLocation';
+import { DRIVER_LABEL } from '../../utils/roleLabels';
 
 const formatDate = (value) =>
   value
@@ -40,7 +41,7 @@ function DriverShell({ user, driver, logout, children }) {
           <div className="driver-brand-mark">C</div>
           <div>
             <strong>CONNECT</strong>
-            <span>Driver portal</span>
+            <span>{DRIVER_LABEL} portal</span>
           </div>
         </div>
 
@@ -109,7 +110,7 @@ function DriverShell({ user, driver, logout, children }) {
             </button>
 
             <div className="driver-topbar-title">
-              <span>Driver portal</span>
+              <span>{DRIVER_LABEL} portal</span>
               <strong>Today's operations</strong>
             </div>
           </div>
@@ -642,7 +643,7 @@ export default function DriverDashboard() {
           <article className="driver-panel driver-profile-panel" id="profile">
             <div className="driver-panel-heading">
               <div>
-                <span className="driver-panel-kicker">Driver profile</span>
+                <span className="driver-panel-kicker">{DRIVER_LABEL} profile</span>
                 <h2>Your details</h2>
               </div>
               <UserRound size={20} />

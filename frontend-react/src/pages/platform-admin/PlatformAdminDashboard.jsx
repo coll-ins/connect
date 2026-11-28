@@ -39,6 +39,7 @@ import Modal from '../../components/ui/Modal';
 import AsyncPanel from '../../components/ui/AsyncPanel';
 import { deriveStatus } from '../../utils/loadStatus';
 import { formatMoney } from '../../utils/money';
+import { DRIVER_LABEL, DRIVERS_LABEL } from '../../utils/roleLabels';
 import { humanLabel } from '../../utils/labels';
 
 const money = formatMoney;
@@ -1275,7 +1276,7 @@ function PlatformShell({ logout, children }) {
           </SideLink>
 
           <SideLink to="/platform-admin/drivers" onClick={closeMobile} icon={Bus}>
-            Drivers
+            {DRIVERS_LABEL}
           </SideLink>
 
           <SideLink to="/platform-admin/operators" onClick={closeMobile} icon={Users}>
@@ -1872,7 +1873,7 @@ export default function PlatformAdminDashboard() {
     companies: 'Companies',
     routes: 'Routes',
     trips: 'Trips',
-    drivers: 'Drivers',
+    drivers: DRIVERS_LABEL,
     operators: 'Operators',
     bookings: 'Bookings',
     users: 'Users',
@@ -2478,7 +2479,7 @@ export default function PlatformAdminDashboard() {
               </div>
 
               <div className="pa-stat-card">
-                <span>Drivers</span>
+                <span>{DRIVERS_LABEL}</span>
                 <strong>
                   {drivers.length}
                 </strong>
@@ -2987,7 +2988,7 @@ export default function PlatformAdminDashboard() {
                   Fleet
                 </span>
 
-                <h2>Drivers</h2>
+                <h2>{DRIVERS_LABEL}</h2>
 
                 <p>
                   Global driver directory.
@@ -3000,7 +3001,7 @@ export default function PlatformAdminDashboard() {
                 onClick={openCreateDriver}
               >
                 <Plus size={16} />
-                Add Driver
+                Add {DRIVER_LABEL}
               </button>
             </div>
 
@@ -3009,7 +3010,7 @@ export default function PlatformAdminDashboard() {
                 <table className="pa-table">
                   <thead>
                     <tr>
-                      <th>Driver</th>
+                      <th>{DRIVER_LABEL}</th>
                       <th>Phone</th>
                       <th>Bus</th>
                       <th>Company</th>
@@ -3128,7 +3129,7 @@ export default function PlatformAdminDashboard() {
                     <tr>
                       <th>Route</th>
                       <th>Company</th>
-                      <th>Driver</th>
+                      <th>{DRIVER_LABEL}</th>
                       <th>Departure</th>
                       <th>Capacity</th>
                       <th>Status</th>
@@ -3554,7 +3555,7 @@ export default function PlatformAdminDashboard() {
               </div>
 
               <div className="pa-stat-card">
-                <span>Drivers</span>
+                <span>{DRIVERS_LABEL}</span>
                 <strong>
                   {
                     users.filter(
@@ -4721,8 +4722,8 @@ export default function PlatformAdminDashboard() {
             <div>
               <h3 id="pa-driver-modal-title">
                 {driverEditingId
-                  ? 'Edit driver'
-                  : 'Add driver'}
+                  ? `Edit ${DRIVER_LABEL.toLowerCase()}`
+                  : `Add ${DRIVER_LABEL.toLowerCase()}`}
               </h3>
 
               <p>
@@ -4775,7 +4776,7 @@ export default function PlatformAdminDashboard() {
 
               <div className="pa-field">
                 <label htmlFor="pa-driver-2">
-                  Driver name
+                  {DRIVER_LABEL} name
                 </label>
 
                 <ValidatedInput
@@ -4856,7 +4857,7 @@ export default function PlatformAdminDashboard() {
                   ? 'Saving...'
                   : driverEditingId
                     ? 'Save Changes'
-                    : 'Create Driver'}
+                    : `Create ${DRIVER_LABEL}`}
               </button>
             </div>
           </form>
@@ -4972,7 +4973,7 @@ export default function PlatformAdminDashboard() {
 
               <div className="pa-field full">
                 <label htmlFor="pa-trip-3">
-                  Driver
+                  {DRIVER_LABEL}
                 </label>
 
                 <select

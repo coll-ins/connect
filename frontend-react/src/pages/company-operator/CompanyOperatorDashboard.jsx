@@ -33,6 +33,7 @@ import SeatMap from '../../components/SeatMap';
 import { TripBusPicker, useCompanyBuses } from '../../components/Fleet';
 import FieldNote from '../../components/FieldNote';
 import { checkPhone, PHONE_HINT } from '../../utils/inputRules';
+import { DRIVER_LABEL, DRIVERS_LABEL } from '../../utils/roleLabels';
 
 const sectionByPath = {
   '/company-operator': 'overview',
@@ -154,7 +155,7 @@ const navigation = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'bookings', label: 'Bookings', icon: Bell },
   { id: 'departures', label: 'Departures', icon: CalendarDays },
-  { id: 'drivers', label: 'Drivers', icon: Users },
+  { id: 'drivers', label: DRIVERS_LABEL, icon: Users },
   { id: 'capacity', label: 'Capacity', icon: Bus },
   { id: 'operations', label: 'Operations', icon: Activity },
 ];
@@ -428,7 +429,7 @@ function BookingRow({
       </div>
 
       <div className="operator-booking-driver">
-        <span>Driver</span>
+        <span>{DRIVER_LABEL}</span>
         <strong>{driver || 'Not assigned'}</strong>
       </div>
 
@@ -521,7 +522,7 @@ function TripCard({ trip, onStatusChange, updating }) {
         </div>
 
         <div>
-          <span>Driver</span>
+          <span>{DRIVER_LABEL}</span>
           <strong>{trip.driver_name || 'Not assigned'}</strong>
         </div>
 
@@ -1502,9 +1503,9 @@ export default function CompanyOperatorDashboard() {
       <section className="operator-page-heading">
         <div>
           <span className="operator-eyebrow">
-            Driver desk
+            {DRIVER_LABEL} desk
           </span>
-          <h1>Drivers</h1>
+          <h1>{DRIVERS_LABEL}</h1>
           <p>
             View company drivers and their current booking
             workload.
@@ -1546,7 +1547,7 @@ export default function CompanyOperatorDashboard() {
                 </div>
 
                 <div className="operator-driver-info">
-                  <span>Driver</span>
+                  <span>{DRIVER_LABEL}</span>
                   <h3>{driverName}</h3>
 
                   {driver.bus_number && (
@@ -1950,10 +1951,10 @@ export default function CompanyOperatorDashboard() {
             <div className="operator-modal-header">
               <div>
                 <span className="operator-eyebrow">
-                  Driver assignment
+                  {DRIVER_LABEL} assignment
                 </span>
                 <h2 id="operator-assignment-title">
-                  Assign existing driver
+                  Assign existing {DRIVER_LABEL.toLowerCase()}
                 </h2>
               </div>
             </div>

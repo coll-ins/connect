@@ -25,6 +25,7 @@ import useAsyncData from '../../hooks/useAsyncData';
 import { formatMoney } from '../../utils/money';
 import { asList } from '../company-manager/companyData';
 import './CompanyAuditorDashboard.css';
+import { DRIVER_LABEL } from '../../utils/roleLabels';
 
 const money = formatMoney;
 
@@ -385,7 +386,7 @@ function Trips({ trips }) {
             <tr>
               <th>Trip ID</th>
               <th>Route</th>
-              <th>Driver</th>
+              <th>{DRIVER_LABEL}</th>
               <th>Bus</th>
               <th>Departure</th>
               <th>Status</th>

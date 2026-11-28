@@ -20,6 +20,7 @@ import Modal from "../../components/ui/Modal";
 import DriverJobs from "./DriverJobs";
 import "./DriverPortal.css";
 import SeatMap from "../../components/SeatMap";
+import { DRIVER_LABEL } from '../../utils/roleLabels';
 
 const SERVICE_TIME_ZONE = "Africa/Nairobi";
 
@@ -389,19 +390,19 @@ export default function DriverPortal() {
 
           <div>
             <strong>CONNECT</strong>
-            <span>Driver Operations</span>
+            <span>{DRIVER_LABEL} Operations</span>
           </div>
         </div>
 
         <div className="driver-company-card">
           <span>Company</span>
           <strong>{companyName}</strong>
-          <small>Driver workspace</small>
+          <small>{DRIVER_LABEL} workspace</small>
         </div>
 
         <nav
           className="driver-nav"
-          aria-label="Driver navigation"
+          aria-label={`${DRIVER_LABEL} navigation`}
         >
           <span className="driver-nav-label">
             Workspace
@@ -440,7 +441,7 @@ export default function DriverPortal() {
 
             <div>
               <strong>{driverName}</strong>
-              <span>Driver</span>
+              <span>{DRIVER_LABEL}</span>
             </div>
           </div>
 
@@ -482,7 +483,7 @@ export default function DriverPortal() {
           </button>
 
           <div className="driver-topbar-title">
-            <span>Driver operations</span>
+            <span>{DRIVER_LABEL} operations</span>
             <strong>{title}</strong>
           </div>
 
@@ -500,7 +501,7 @@ export default function DriverPortal() {
 
               <div>
                 <strong>{driverName}</strong>
-                <span>Driver</span>
+                <span>{DRIVER_LABEL}</span>
               </div>
             </div>
 
@@ -513,7 +514,7 @@ export default function DriverPortal() {
           <div className="driver-page-heading">
             <div>
               <span className="driver-eyebrow">
-                Driver operations
+                {DRIVER_LABEL} operations
               </span>
 
               <h1>{title}</h1>
@@ -660,7 +661,7 @@ export default function DriverPortal() {
                   </div>
 
                   <div className="driver-stat-copy">
-                    <span>Driver Status</span>
+                    <span>{DRIVER_LABEL} Status</span>
                     <strong className="driver-status-active">
                       Active
                     </strong>
@@ -675,7 +676,7 @@ export default function DriverPortal() {
                 <div className="driver-panel-heading">
                   <div>
                     <span className="driver-eyebrow">
-                      Driver profile
+                      {DRIVER_LABEL} profile
                     </span>
 
                     <h2>Your details</h2>

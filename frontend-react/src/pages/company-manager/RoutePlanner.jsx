@@ -375,6 +375,26 @@ export default function RoutePlanner() {
     } catch (e) { fail('Could not change the stage', e); } finally { setBusy(false); }
   };
 
+  // Stage type and radius: one PATCH, then reload so the row shows what the server kept.
+  const patchStage = async (s, body, done) => {
+    setBusy(true); setError(null); setNote('');
+    try {
+      await apiRequest(`/companies/pickup-stages/${s.id}/`, { method: 'PATCH', body });
+      setNote(done);
+      await loadStages();
+    } catch (e) { fail('Could not change the stage', e); } finally { setBusy(false); }
+  };
+
+  const saveRadius = (s, raw) => {
+    const m = Number(raw);
+    if (m === s.radius_m) return;
+    if (!Number.isInteger(m) || m < 20 || m > 1000) {
+      fail('Could not change the stage', 'The stage radius must be a whole number from 20 to 1,000 metres.');
+      return;
+    }
+    patchStage(s, { radius_m: m }, `${s.name}: radius set to ${m} m.`);
+  };
+
   const snapStage = (s, pos) => {
     const n = nearestOnLine(snapLine, pos[0], pos[1]);
     if (!n) return;
@@ -721,6 +741,20 @@ export default function RoutePlanner() {
                                 Snap to line
                               </button>
                             )}
+                            <button type="button" className="btn btn-ghost" disabled={busy}
+                              aria-pressed={s.stage_type === 'main'}
+                              onClick={() => patchStage(
+                                s,
+                                { stage_type: s.stage_type === 'main' ? 'stop' : 'main' },
+                                s.stage_type === 'main' ? `${s.name} is now a stop.` : `${s.name} is now a main stage.`,
+                              )}>
+                              {s.stage_type === 'main' ? 'Main stage' : 'Make main stage'}
+                            </button>
+                            <label className="rp-radius">Radius (m)
+                              <input className="input" type="number" inputMode="numeric" min={20} max={1000} step={10}
+                                key={`${s.id}-${s.radius_m}`} defaultValue={s.radius_m ?? 150} disabled={busy}
+                                onBlur={(e) => saveRadius(s, e.target.value)} />
+                            </label>
                             {s.source === 'automatic' && (
                               <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => approveStage(s)}>
                                 Approve
@@ -733,6 +767,9 @@ export default function RoutePlanner() {
                         );
                       })}
                     </div>
+                  )}
+                  {pins.length > 0 && (
+                    <p className="svc-muted">A main stage is where buses queue and load. The radius is how close a bus must be (20 to 1,000 m) to count as at the stage.</p>
                   )}
                   {removed.length > 0 && (
                     <details className="rp-removed">

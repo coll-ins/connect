@@ -20,6 +20,7 @@ import AppShell from '../../components/layout/AppShell';
 import Notice, { NoticeStack } from '../../components/ui/Notice';
 import './PassengerHomeRedesign.css';
 import './WalletPanels.css';
+import './FleetPublic.css';
 import PassengerLiveMap from './PassengerLiveMap';
 import SeatMap from '../../components/SeatMap';
 import FieldNote from '../../components/FieldNote';
@@ -1411,7 +1412,10 @@ export default function PassengerDashboard({ initialJourneyStep = 'home' }) {
 
                   <div className="trip-info">
                     <span>
-                      <Bus size={14} aria-hidden="true" /> {t.driver_bus_number || 'Bus pending'}
+                      <Bus size={14} aria-hidden="true" />{' '}
+                      {(t.fleet_number || t.driver_bus_number)
+                        ? <strong className="fleet-badge">{t.fleet_number || t.driver_bus_number}</strong>
+                        : 'Bus pending'}
                     </span>
                     <span>
                       <Armchair size={14} aria-hidden="true" /> {seatsLeft(t)} of {t.capacity || 0} seats left
