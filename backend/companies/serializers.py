@@ -46,8 +46,13 @@ class PickupStageSerializer(serializers.ModelSerializer):
             'is_active',
             'source',
             'source_ref',
+            'stage_type',
+            'radius_m',
         ]
         read_only_fields = ['id', 'route']
+        extra_kwargs = {
+            'radius_m': {'min_value': 20, 'max_value': 1000},
+        }
 
     def validate_latitude(self, value):
         if not -90 <= value <= 90:
@@ -154,6 +159,8 @@ class TripSerializer(serializers.ModelSerializer):
     driver_bus_number = serializers.SerializerMethodField()
     bus_plate = serializers.CharField(source='bus.registration_number', read_only=True, default=None)
     vehicle_label = serializers.SerializerMethodField()
+    # The bus's fleet number only (no driver fallback): what passengers look for at the stage.
+    fleet_number = serializers.CharField(source='bus.bus_number', read_only=True, default=None)
 
     def get_driver_bus_number(self, obj):
         return obj.bus.bus_number if obj.bus_id else obj.driver.bus_number
@@ -204,6 +211,7 @@ class TripSerializer(serializers.ModelSerializer):
             'driver_bus_number',
             'bus',
             'bus_plate',
+            'fleet_number',
             'vehicle_label',
             'company_name',
             'departure_at',
@@ -220,6 +228,7 @@ class TripSerializer(serializers.ModelSerializer):
             'driver_bus_number',
             'bus',
             'bus_plate',
+            'fleet_number',
             'vehicle_label',
             'capacity',
             'company_name',

@@ -479,6 +479,12 @@ def driver_detail(request, driver_id):
 
             serializer.save(**save_kwargs)
     except IntegrityError:
+        bus = serializer.validated_data.get('bus')
+        if bus and Driver.objects.filter(bus=bus).exclude(pk=driver.pk).exists():
+            return Response(
+                {'error': f'Fleet number {bus.bus_number} already belongs to another conductor.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return Response(
             {'error': 'That phone number is already in use.'},
             status=status.HTTP_400_BAD_REQUEST,

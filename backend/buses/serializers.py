@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from bookings.seats import OTHER, VEHICLES
 
-from .models import Bus
+from .models import Bus, fleet_key
 
 
 class BusSerializer(serializers.ModelSerializer):
@@ -89,6 +89,17 @@ class BusSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError(
                 'Bus number is required.'
+            )
+
+        company_id = self.context.get('company_id') or getattr(self.instance, 'company_id', None)
+        key = fleet_key(value)
+        clash = Bus.objects.filter(company_id=company_id, fleet_key=key)
+        if self.instance:
+            clash = clash.exclude(pk=self.instance.pk)
+        if key and company_id and clash.exists():
+            raise serializers.ValidationError(
+                'Another bus in your company already has this fleet number '
+                '(case, spaces and dashes do not count).'
             )
 
         return value

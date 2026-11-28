@@ -144,7 +144,7 @@ def bus_list(request):
         id=company_id,
     )
 
-    serializer = BusSerializer(data=request.data)
+    serializer = BusSerializer(data=request.data, context={'company_id': company.id})
 
     if not serializer.is_valid():
         return Response(
