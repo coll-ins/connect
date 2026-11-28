@@ -74,7 +74,7 @@ jobs:
       - name: Static analysis for auth
         run: pyflakes users/
       - name: Static analysis (apps that are clean today, and the simulation)
-        run: find connect notifications charters deliveries bookings wallets companies drivers buses -name '*.py' -not -path '*/migrations/*' | xargs pyflakes
+        run: find connect notifications charters deliveries bookings wallets companies drivers buses fleet -name '*.py' -not -path '*/migrations/*' | xargs pyflakes
       - name: Backend test suite
         run: python manage.py test --verbosity 1
 

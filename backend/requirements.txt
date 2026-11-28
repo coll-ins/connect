@@ -13,3 +13,4 @@ channels==4.3.2
 daphne==4.2.3
 channels_redis==4.3.0
 redis==8.1.0
+segno==1.6.6
