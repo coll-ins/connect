@@ -105,3 +105,39 @@ class QueueWorld:
 
     def secs(self, value):
         return int((value - self.t0).total_seconds())
+
+
+def queue_problems():
+    """Stage-queue invariants as readable lines; [] when the queues are sound."""
+    from django.db.models import Count
+
+    from fleet.models import QueueEvent
+
+    problems = []
+    live = list(StageQueueEntry.objects.filter(state__in=LIVE).order_by('stage_id', 'seq', 'id'))
+    by_stage = {}
+    for e in live:
+        by_stage.setdefault(e.stage_id, []).append(e)
+    for stage_id, line in by_stage.items():
+        fronts = [e for e in line if e.promoted_at is not None]
+        if len(fronts) != 1 or fronts[0] is not line[0]:
+            problems.append(f'stage {stage_id}: front buses {[e.bus_id for e in fronts]}, first {line[0].bus_id}')
+        seqs = [e.seq for e in line]
+        if len(set(seqs)) != len(seqs):
+            problems.append(f'stage {stage_id}: repeated seq {seqs}')
+        for e in line[:2]:
+            if e.state == 'reserved':
+                problems.append(f'stage {stage_id}: bus {e.bus_id} holds a top-2 place from afar')
+        for e in line:
+            if e.state == 'queued' and e.grace_until is None:
+                problems.append(f'stage {stage_id}: bus {e.bus_id} queued without a grace deadline')
+            if e.state == 'reserved' and e.reserved_until is None:
+                problems.append(f'stage {stage_id}: bus {e.bus_id} reserved without an end')
+    twice = (StageQueueEntry.objects.filter(state__in=LIVE).values('bus_id')
+             .annotate(n=Count('id')).filter(n__gt=1))
+    for row in twice:
+        problems.append(f'bus {row["bus_id"]} has {row["n"]} live entries')
+    for ev in QueueEvent.objects.filter(kind__startswith='override'):
+        if ev.actor_id is None or not ev.reason.strip():
+            problems.append(f'override event {ev.pk} has no actor or reason')
+    return problems
