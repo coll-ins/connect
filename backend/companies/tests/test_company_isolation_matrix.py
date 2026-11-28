@@ -97,6 +97,9 @@ CLASSIFICATION = {
     'charters:charter-complete': COMPANY,
     'fleet:bus-qr': COMPANY, 'fleet:stage-qr': COMPANY, 'fleet:qr-sheet': COMPANY,
     'fleet:public-bus': PUBLIC, 'fleet:public-stage': PUBLIC,
+    'fleet:queue-stages': COMPANY, 'fleet:stage-board': COMPANY, 'fleet:stage-override': COMPANY,
+    'fleet:settings': COMPANY, 'fleet:time-bands': COMPANY,
+    'fleet:my-queue': OWN, 'fleet:queue-reserve': OWN, 'fleet:queue-leave': OWN, 'fleet:queue-ack': OWN,
 }
 
 
@@ -142,7 +145,7 @@ class MatrixBase(TestCase):
             company=self.b, name='ZZB Route', start_point='ZZB-1', end_point='ZZB-2',
             price=Decimal('250'))
         self.stage_b = PickupStage.objects.create(
-            route=self.route_b, name='ZZB Stage', order=1,
+            route=self.route_b, name='ZZB Stage', order=1, stage_type='main',
             latitude=Decimal('-0.10'), longitude=Decimal('34.75'))
         self.stage_b2 = PickupStage.objects.create(
             route=self.route_b, name='ZZB Stage 2', order=2,
@@ -258,6 +261,9 @@ class IdEndpointIsolationTests(MatrixBase):
             ('charters:charter-decline', {'charter_id': b.charter_b.id}, ('post',)),
             ('charters:charter-verify', {'charter_id': b.charter_b.id}, ('post',)),
             ('charters:charter-complete', {'charter_id': b.charter_b.id}, ('post',)),
+            ('fleet:stage-board', {'stage_id': b.stage_b.id}, ('get',)),
+            ('fleet:stage-override', {'stage_id': b.stage_b.id}, ('post',)),
+            ('fleet:time-bands', {'route_id': b.route_b.id}, ('get', 'put')),
         ]
 
     def call(self, client, method, url):
