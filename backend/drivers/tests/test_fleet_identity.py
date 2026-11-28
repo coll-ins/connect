@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 
 from buses.models import Bus, fleet_key
 from companies.fleet import driver_bus
-from companies.models import Company, PickupStage, Route, Trip
+from companies.models import Company, Route, Trip
 from drivers.models import Driver
 from users.models import CustomUser
 
