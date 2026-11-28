@@ -105,6 +105,10 @@ def assert_world_invariants(tc, settle=True):
     # 9. Company A staff never see company B.
     problems.extend(isolation_problems(tc))
 
+    # 10. Stage queues: one front bus, no bus in two live entries, ordered seq, every override audited.
+    from fleet.tests.world import queue_problems
+    problems.extend(queue_problems())
+
     if problems:
         tc.fail('world invariants violated:\n  ' + '\n  '.join(problems))
 
