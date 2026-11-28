@@ -4,7 +4,7 @@ name: scheduled-jobs
 # secret CRON_SECRET (the same value as CRON_SECRET on Render).
 on:
   schedule:
-    - cron: '*/10 * * * *'   # bookings, payments, trips
+    - cron: '*/10 * * * *'   # bookings, payments, trips, stage-queue backstop
     - cron: '20 * * * *'     # generate trips from weekly service templates
     - cron: '0 3 * * *'      # weekly operations reports (the command decides the day)
   workflow_dispatch:
@@ -34,8 +34,8 @@ jobs:
           case "$SCHEDULE" in
             '20 * * * *') jobs="generate-trips" ;;
             '0 3 * * *')  jobs="weekly-operations-reports" ;;
-            '')           jobs="expire-pending process-unapplied process-noshows close-stale-trips reconcile-refunds wallet-sweeps generate-trips" ;;
-            *)            jobs="expire-pending process-unapplied process-noshows close-stale-trips reconcile-refunds wallet-sweeps" ;;
+            '')           jobs="expire-pending process-unapplied process-noshows close-stale-trips reconcile-refunds wallet-sweeps advance-queues generate-trips" ;;
+            *)            jobs="expire-pending process-unapplied process-noshows close-stale-trips reconcile-refunds wallet-sweeps advance-queues" ;;
           esac
           failed=0
           for job in $jobs; do
