@@ -741,14 +741,14 @@ export default function RoutePlanner() {
                                 Snap to line
                               </button>
                             )}
-                            <button type="button" className="btn btn-ghost" disabled={busy}
+                            <button type="button" className={`btn ${s.stage_type === 'main' ? 'btn-primary' : 'btn-ghost'}`} disabled={busy}
                               aria-pressed={s.stage_type === 'main'}
                               onClick={() => patchStage(
                                 s,
                                 { stage_type: s.stage_type === 'main' ? 'stop' : 'main' },
                                 s.stage_type === 'main' ? `${s.name} is now a stop.` : `${s.name} is now a main stage.`,
                               )}>
-                              {s.stage_type === 'main' ? 'Main stage' : 'Make main stage'}
+                              Main stage
                             </button>
                             <label className="rp-radius">Radius (m)
                               <input className="input" type="number" inputMode="numeric" min={20} max={1000} step={10}

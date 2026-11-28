@@ -60,3 +60,42 @@ class StagePlacementTests(APITestCase):
     def test_route_without_a_line_still_accepts_stages(self):
         Route.objects.filter(id=self.route.id).update(geometry=None)
         self.assertEqual(self.add('Free', '-1.27', lng='36.90').status_code, 201)
+
+    def mains(self):
+        return [s.name for s in self.stages() if s.stage_type == 'main']
+
+    def test_route_without_a_main_stage_gets_its_first_active_stage(self):
+        # Stages made after migration 0026 had none; S1 is closed, so S2 is first.
+        PickupStage.objects.filter(route=self.route, name='S1').update(is_active=False)
+        r = self.add('End', '-1.205')
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.json()['stage_type'], 'stop')
+        self.assertEqual(self.mains(), ['S2'])
+        self.add('Start', '-1.299')  # goes first, but S2 is already the main stage
+        self.assertEqual(self.mains(), ['S2'])
+
+    def test_manager_choice_of_main_stage_is_kept(self):
+        PickupStage.objects.filter(route=self.route, name='S3').update(stage_type='main')
+        self.assertEqual(self.add('Start', '-1.299').status_code, 201)
+        self.assertEqual(self.mains(), ['S3'])
+        PickupStage.objects.filter(route=self.route).update(stage_type='stop')
+        self.client.post(self.url, {'name': 'Mid', 'latitude': '-1.27', 'longitude': '36.80',
+                                    'stage_type': 'stop'}, format='json')
+        self.assertEqual(self.mains(), [])
+
+    def test_first_stage_of_a_new_route_is_the_main_stage(self):
+        PickupStage.objects.filter(route=self.route).delete()
+        r = self.add('Kencom', '-1.29')
+        self.assertEqual(r.json()['stage_type'], 'main')
+
+    def test_removing_or_closing_the_main_stage_hands_main_to_the_next(self):
+        PickupStage.objects.filter(route=self.route, name='S1').update(stage_type='main')
+        s1 = PickupStage.objects.get(route=self.route, name='S1')
+        self.client.force_authenticate(self.mgr)
+        r = self.client.patch(f'/api/companies/pickup-stages/{s1.id}/', {'is_active': False}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self.mains(), ['S2'])
+        s2 = PickupStage.objects.get(route=self.route, name='S2')
+        r = self.client.delete(f'/api/companies/pickup-stages/{s2.id}/')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self.mains(), ['S3'])

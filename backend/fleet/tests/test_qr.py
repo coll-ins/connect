@@ -88,8 +88,9 @@ class FleetQrTests(TestCase):
 
     def test_bus_with_clashing_fleet_number_gets_no_code(self):
         a = Bus.objects.create(company=self.co, bus_number='K1', vehicle_type='matatu_14')
-        dup = Bus.objects.create(company=self.co, bus_number='k1', vehicle_type='matatu_14')
-        self.assertIsNone(dup.fleet_key)
+        # As migration 0004 leaves a clash: a new clashing bus is refused on create.
+        dup = Bus.objects.create(company=self.co, bus_number='old', vehicle_type='matatu_14')
+        Bus.objects.filter(pk=dup.pk).update(bus_number='k1', fleet_key=None)
         self.assertEqual(self.as_(self.manager).get(f'/api/fleet/qr/bus/{dup.id}.svg').status_code, 409)
         self.assertEqual(self.as_(self.manager).get(f'/api/fleet/qr/bus/{a.id}.svg').status_code, 200)
 

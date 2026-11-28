@@ -9,7 +9,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from buses.models import Bus
-from companies.models import PickupStage, Route, Trip
+from companies.models import PickupStage, Route, Trip, default_main_stage
 from drivers.models import Driver
 
 import os
@@ -51,6 +51,8 @@ class Command(BaseCommand):
                 route=route, name='Prestige', order=2,
                 latitude='-1.299720', longitude='36.787239')
         company = route.company
+        for rid in Route.objects.values_list('pk', flat=True):
+            default_main_stage(rid)
         stage = route.pickup_stages.filter(is_active=True).order_by('order', 'id').first()
 
         def driver_for(bus, phone, name):

@@ -38,10 +38,13 @@ class FleetKeyTests(TestCase):
     def test_old_clashing_row_stays_editable(self):
         a = Company.objects.create(name='A')
         Bus.objects.create(company=a, bus_number='K1', capacity=14)
-        old = Bus.objects.create(company=a, bus_number='k1', capacity=14)
-        self.assertIsNone(old.fleet_key)
+        # As migration 0004 leaves a clash: a new clashing bus is refused on create.
+        old = Bus.objects.create(company=a, bus_number='old', capacity=14)
+        Bus.objects.filter(pk=old.pk).update(bus_number='k1', fleet_key=None)
+        old.refresh_from_db()
         old.maintenance_status = 'maintenance'
         old.save()  # must not raise
+        self.assertIsNone(old.fleet_key)
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)

@@ -52,7 +52,7 @@ def bus_qr(request, bus_id):
     if bus is None or company_id is None or bus.company_id != company_id:
         return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
     if not bus.fleet_key:
-        return Response({'detail': 'Two buses share this fleet number. Rename one first.'},
+        return Response({'detail': 'This fleet number has no QR code yet. Edit the bus and save its fleet number again.'},
                         status=status.HTTP_409_CONFLICT)
     return _svg(qr.bus_url(bus))
 

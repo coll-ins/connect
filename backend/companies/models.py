@@ -1,6 +1,6 @@
 from django.conf import settings
 from django.core.validators import MaxValueValidator
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
 from users.models import CustomUser
 
@@ -145,6 +145,24 @@ class PickupStage(models.Model):
 
     def __str__(self):
         return f"{self.route.name} - {self.name}"
+
+
+def default_main_stage(route_id):
+    """A route with active stages and no main stage gets one: its first active
+    stage (lowest order, then id), as migration 0026 did. Never demotes or
+    moves an active main stage."""
+    with transaction.atomic():
+        # Two first stages added at once: the second waits and then sees the main.
+        list(Route.objects.select_for_update().filter(pk=route_id).values_list('pk', flat=True))
+        # A closed stage cannot be the main stage; reopening it later must not
+        # leave the route with two.
+        PickupStage.objects.filter(
+            route_id=route_id, is_active=False, stage_type='main').update(stage_type='stop')
+        active = PickupStage.objects.filter(route_id=route_id, is_active=True)
+        if not active.filter(stage_type='main').exists():
+            first = active.order_by('order', 'id').first()
+            if first:
+                PickupStage.objects.filter(pk=first.pk).update(stage_type='main')
 
 
 class Trip(models.Model):

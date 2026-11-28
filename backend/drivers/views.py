@@ -240,10 +240,8 @@ def driver_list(request):
             status=status.HTTP_403_FORBIDDEN,
         )
 
-    # The company was decided above; the manager UI does not send it.
-    data = request.data.copy()
-    data['company'] = company.id
-    serializer = DriverSerializer(data=data)
+    # The company was decided above; a submitted company is read-only and ignored.
+    serializer = DriverSerializer(data=request.data, context={'company_id': company.id})
 
     if not serializer.is_valid():
         return Response(
@@ -307,15 +305,28 @@ def driver_list(request):
         suffix += 1
         username = f"{username_base}_{suffix}"
 
-    with transaction.atomic():
-        driver = serializer.save(company=company)
+    try:
+        with transaction.atomic():
+            driver = serializer.save(company=company)
 
-        CustomUser.objects.create_user(
-            username=username,
-            phone_number=phone_number,
-            password=password,
-            role='driver',
-            company=company,
+            CustomUser.objects.create_user(
+                username=username,
+                phone_number=phone_number,
+                password=password,
+                role='driver',
+                company=company,
+            )
+    except IntegrityError:
+        # Another request took the bus or the phone number after validation.
+        bus = serializer.validated_data.get('bus')
+        if bus and Driver.objects.filter(bus=bus).exists():
+            return Response(
+                {'error': f'Fleet number {bus.bus_number} already belongs to another conductor.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(
+            {'error': 'That phone number is already in use.'},
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
     return Response(

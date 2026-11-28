@@ -1,5 +1,6 @@
 from collections import defaultdict
 import logging
+import unicodedata
 
 from django.db import migrations, models
 
@@ -7,7 +8,16 @@ log = logging.getLogger(__name__)
 
 
 def _key(value):
-    return ''.join(ch for ch in str(value or '').upper() if ch.isalnum()) or None
+    """Frozen copy of buses.models.fleet_key: ASCII A-Z/0-9 after NFKC, any
+    decimal digit as ASCII; None if empty or over 20 (the column)."""
+    out = []
+    for ch in unicodedata.normalize('NFKC', str(value or '')).upper():
+        if ch.isdecimal():
+            ch = str(unicodedata.decimal(ch))
+        if ('A' <= ch <= 'Z') or ('0' <= ch <= '9'):
+            out.append(ch)
+    key = ''.join(out)
+    return key if 0 < len(key) <= 20 else None
 
 
 def backfill_keys(apps, schema_editor):
