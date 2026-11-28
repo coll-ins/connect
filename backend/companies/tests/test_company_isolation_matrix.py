@@ -95,6 +95,8 @@ CLASSIFICATION = {
     'charters:charter-settings': COMPANY, 'charters:charter-quote': COMPANY,
     'charters:charter-decline': COMPANY, 'charters:charter-verify': COMPANY,
     'charters:charter-complete': COMPANY,
+    'fleet:bus-qr': COMPANY, 'fleet:stage-qr': COMPANY, 'fleet:qr-sheet': COMPANY,
+    'fleet:public-bus': PUBLIC, 'fleet:public-stage': PUBLIC,
 }
 
 
