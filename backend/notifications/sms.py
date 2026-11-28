@@ -78,6 +78,14 @@ def send_departure_sms(phone_number, booking_number, route_name):
     return _send(message, [phone_number], 'departure')
 
 
+def send_queue_front_sms(phone_number, stage_name, fleet_number):
+    message = (
+        f"Connect App: Bus {fleet_number} is now first in line at {stage_name}.\n"
+        f"Load passengers and confirm in the app."
+    )
+    return _send(message, [phone_number], 'queue-front')
+
+
 def send_trip_cancelled_sms(phone_number, booking_number, route_name, paid):
     next_step = (
         'You will get a full refund.' if paid

@@ -1,0 +1,145 @@
+from django.conf import settings
+from django.db import models
+from django.db.models import F, Q
+from django.utils import timezone
+
+LIVE = ('reserved', 'queued', 'present')
+
+
+class CompanyFleetSettings(models.Model):
+    """Per-company switches for the stage queue. No row = everything off."""
+
+    company = models.OneToOneField(
+        'companies.Company', on_delete=models.CASCADE, related_name='fleet_settings')
+    queue_enabled = models.BooleanField(default=False)
+    cash_gate_enabled = models.BooleanField(default=False)
+    cash_gate_limit = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    reserve_km = models.PositiveSmallIntegerField(default=10)
+    reserve_hold_minutes = models.PositiveSmallIntegerField(default=20)
+    grace_min_minutes = models.PositiveSmallIntegerField(default=3)
+    grace_max_minutes = models.PositiveSmallIntegerField(default=15)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(reserve_km__gte=1, reserve_km__lte=10),
+                                   name='fleet_reserve_km_1_10'),
+            models.CheckConstraint(condition=Q(reserve_hold_minutes__gte=5, reserve_hold_minutes__lte=60),
+                                   name='fleet_reserve_hold_5_60'),
+            models.CheckConstraint(
+                condition=Q(grace_min_minutes__gte=1, grace_max_minutes__lte=30,
+                            grace_min_minutes__lte=F('grace_max_minutes')),
+                name='fleet_grace_bounds'),
+            models.CheckConstraint(condition=Q(cash_gate_limit__gte=0), name='fleet_cash_gate_limit_gte_0'),
+        ]
+
+
+class StageQueueEntry(models.Model):
+    """One bus's place in the line at a main stage. Rank = order by seq.
+
+    present  - the bus's last fix was inside the stage radius (or an operator admitted it)
+    queued   - holds a top-2 place but is not at the stage: its grace timer runs
+    reserved - spot 3 or lower, booked from up to reserve_km away; lapses at reserved_until
+    departed, lapsed - finished
+    """
+
+    STATES = [(s, s.title()) for s in ('reserved', 'queued', 'present', 'departed', 'lapsed')]
+
+    stage = models.ForeignKey('companies.PickupStage', on_delete=models.CASCADE, related_name='queue_entries')
+    bus = models.ForeignKey('buses.Bus', on_delete=models.CASCADE, related_name='queue_entries')
+    driver = models.ForeignKey('drivers.Driver', on_delete=models.CASCADE, related_name='queue_entries')
+    state = models.CharField(max_length=10, choices=STATES)
+    seq = models.PositiveIntegerField()
+    reserved_until = models.DateTimeField(null=True, blank=True)
+    grace_started_at = models.DateTimeField(null=True, blank=True)
+    grace_until = models.DateTimeField(null=True, blank=True)
+    # Distance at the start of the current closing-in window, and when it began.
+    grace_ref_dist_m = models.FloatField(null=True, blank=True)
+    grace_ref_at = models.DateTimeField(null=True, blank=True)
+    grace_extended = models.BooleanField(default=False)
+    last_dist_m = models.FloatField(null=True, blank=True)
+    last_eta_s = models.PositiveIntegerField(null=True, blank=True)
+    last_fix_at = models.DateTimeField(null=True, blank=True)
+    promoted_at = models.DateTimeField(null=True, blank=True)
+    acked_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['stage', 'state', 'seq'], name='fleet_entry_stage_state_seq'),
+            models.Index(fields=['state', 'grace_until'], name='fleet_entry_state_grace'),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=['bus'], condition=Q(state__in=LIVE),
+                                    name='fleet_one_live_entry_per_bus'),
+            models.UniqueConstraint(fields=['stage', 'bus'], condition=Q(state__in=LIVE),
+                                    name='fleet_one_live_entry_per_stage_bus'),
+        ]
+
+
+class QueueEvent(models.Model):
+    """Audit trail of the queue. actor is null for automatic changes."""
+
+    stage = models.ForeignKey('companies.PickupStage', on_delete=models.CASCADE, related_name='queue_events')
+    entry = models.ForeignKey(StageQueueEntry, null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name='events')
+    bus = models.ForeignKey('buses.Bus', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name='+')
+    kind = models.CharField(max_length=20)
+    reason = models.CharField(max_length=200, blank=True, default='')
+    from_rank = models.PositiveSmallIntegerField(null=True, blank=True)
+    to_rank = models.PositiveSmallIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        indexes = [models.Index(fields=['stage', 'created_at'], name='fleet_event_stage_created')]
+        constraints = [
+            # An operator change without a reason must never be stored.
+            models.CheckConstraint(condition=~Q(kind__startswith='override') | ~Q(reason=''),
+                                   name='fleet_override_has_reason'),
+        ]
+
+
+class BusShift(models.Model):
+    """A conductor working a bus, from the first stage fix or queue join to trip end."""
+
+    bus = models.ForeignKey('buses.Bus', on_delete=models.CASCADE, related_name='shifts')
+    driver = models.ForeignKey('drivers.Driver', on_delete=models.CASCADE, related_name='shifts')
+    opened_at = models.DateTimeField(default=timezone.now)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    # Closed by the 16-hour rule, not by a trip ending.
+    undeclared = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['bus'], condition=Q(closed_at__isnull=True),
+                                    name='fleet_one_open_shift_per_bus'),
+            models.UniqueConstraint(fields=['driver'], condition=Q(closed_at__isnull=True),
+                                    name='fleet_one_open_shift_per_driver'),
+        ]
+
+
+class RouteTimeBand(models.Model):
+    """Target service for part of the day. Advice only: nothing is blocked."""
+
+    route = models.ForeignKey('companies.Route', on_delete=models.CASCADE, related_name='time_bands')
+    days = models.PositiveSmallIntegerField(help_text='Bit mask, Monday = 1 ... Sunday = 64.')
+    start = models.TimeField()
+    end = models.TimeField()
+    target_gap_min = models.PositiveSmallIntegerField()
+    min_load_pct = models.PositiveSmallIntegerField()
+    max_wait_min = models.PositiveSmallIntegerField()
+
+    class Meta:
+        ordering = ['start', 'id']
+        constraints = [
+            models.CheckConstraint(condition=Q(days__gte=1, days__lte=127), name='fleet_band_days_mask'),
+            models.CheckConstraint(condition=Q(start__lt=F('end')), name='fleet_band_start_before_end'),
+            models.CheckConstraint(condition=Q(target_gap_min__gte=1, target_gap_min__lte=180),
+                                   name='fleet_band_gap_1_180'),
+            models.CheckConstraint(condition=Q(min_load_pct__lte=100), name='fleet_band_load_0_100'),
+            models.CheckConstraint(condition=Q(max_wait_min__gte=1, max_wait_min__lte=240),
+                                   name='fleet_band_wait_1_240'),
+        ]

@@ -560,8 +560,9 @@ def _read_fix_quality(data):
 
 
 def record_driver_fix(driver, latitude, longitude, simulated=False, fixed_at=None):
-    """Save a driver position and run the auto-depart hook."""
+    """Save a driver position and run the auto-depart and stage-queue hooks."""
     prev = (driver.latitude, driver.longitude)
+    prev_at = driver.location_updated_at
     driver.latitude = latitude
     driver.longitude = longitude
     driver.location_updated_at = fixed_at or timezone.now()
@@ -575,6 +576,10 @@ def record_driver_fix(driver, latitude, longitude, simulated=False, fixed_at=Non
     try:
         from bookings.departure import auto_depart_on_movement
         auto_depart_on_movement(driver, prev[0], prev[1], latitude, longitude)
+        # A simulation must never move a real stage queue.
+        if not simulated:
+            from fleet.queue import on_fix
+            on_fix(driver, latitude, longitude, (*prev, prev_at))
     except Exception:
         import logging
         logging.getLogger(__name__).exception('auto-depart hook failed')
@@ -630,8 +635,9 @@ def driver_location(request, driver_id):
         Driver can update their own location.
         Company Manager may update a company driver's location.
     """
+    # fleet_settings is joined so the stage-queue hook costs no query when it is off.
     driver = get_object_or_404(
-        Driver.objects.select_related('company'),
+        Driver.objects.select_related('company', 'company__fleet_settings'),
         id=driver_id,
     )
 

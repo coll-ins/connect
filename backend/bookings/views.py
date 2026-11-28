@@ -5776,6 +5776,8 @@ def driver_end_trip(request, driver_id):
 
     # Paystack is called only after the trip lock has been released.
     run_refund_claims(refund_claims)
+    from fleet.queue import close_shift_for_trip
+    close_shift_for_trip(trip)
 
     return Response(
         {'message': 'Trip completed.', 'trip_id': trip.id, 'status': trip.status,
