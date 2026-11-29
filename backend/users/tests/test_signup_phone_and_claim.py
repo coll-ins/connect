@@ -178,9 +178,14 @@ class WalkInClaimRaceTests(WorldMixin, TransactionTestCase):
         self.api(self.op_all).post(
             f'/api/bookings/walk-in/{self.trip1.id}/', {'seats': 1, 'phone_number': '0755000777'}, format='json')
         from bookings.tests.review_base import run_together
-        out, errs = run_together([
-            lambda: signup('0755000777', password='First-pass-9911').status_code,
-            lambda: signup('0755000777', password='Second-pass-9922').status_code,
-        ])
+        cache.clear()
+        with mock.patch('notifications.sms.send_signup_code_sms') as sms:
+            APIClient().post('/api/users/signup/code/', {'phone_number': '0755000777'}, format='json')
+        code = sms.call_args.args[1]
+
+        def go(password):
+            return APIClient().post('/api/users/signup/', {
+                'phone_number': '0755000777', **GOOD, 'password': password, 'code': code}, format='json').status_code
+        out, errs = run_together([lambda: go('First-pass-9911'), lambda: go('Second-pass-9922')])
         self.assertEqual(errs, [], errs)
         self.assertEqual(sorted(out), [201, 400])
