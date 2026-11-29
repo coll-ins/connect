@@ -14,6 +14,8 @@ import {
 } from 'react';
 import { useThree } from '@react-three/fiber';
 import { createPortal } from 'react-dom';
+import Leaflet from 'leaflet';
+import { holdDuringZoom } from './holdDuringZoom';
 
 extend({ RoundedBoxGeometry });
 
@@ -414,6 +416,10 @@ function VehicleScene({ heading, latitude, longitude, stale, onReady, size = 1 }
   );
 }
 
+// The canvas is 260 px square and centred on the bus.
+const CANVAS_SIZE = 260;
+const CANVAS_HALF = CANVAS_SIZE / 2;
+
 export default function Vehicle3D({
   map,
   latitude,
@@ -425,6 +431,7 @@ export default function Vehicle3D({
   onReady,
 }) {
   const [position, setPosition] = useState(null);
+  const [host, setHost] = useState(null);
   // Zooming out shrinks the bus only a little, so it stays easy to see on a
   // projector or a phone.
   const [mapZoom, setMapZoom] = useState(() => map?.getZoom?.() ?? 17);
@@ -437,6 +444,7 @@ export default function Vehicle3D({
     return () => map.off('zoom zoomend', sync);
   }, [map]);
   const anchorRef = useRef(null);
+  const markerRef = useRef(null);
   const lat = Number(latitude);
   const lng = Number(longitude);
   const direction = Number(heading);
@@ -447,23 +455,55 @@ export default function Vehicle3D({
   const overlay = tiltViewport || mapContainer;
   const tilted = !!tiltViewport;
 
+  const snappedLat = snappedPosition?.[0];
+  const snappedLng = snappedPosition?.[1];
+  const busLatLng =
+    Number.isFinite(snappedLat) && Number.isFinite(snappedLng)
+      ? [snappedLat, snappedLng]
+      : Number.isFinite(lat) && Number.isFinite(lng)
+        ? [lat, lng]
+        : null;
+  const busLat = busLatLng?.[0];
+  const busLng = busLatLng?.[1];
+  const hasBus = busLatLng !== null;
+
+  // On a flat map the bus is a Leaflet marker, so Leaflet moves it with the
+  // route on every pan and through the animated zoom. A canvas placed by
+  // hand from map events trails the route by the whole zoom animation.
+  useEffect(() => {
+    if (!map || tilted || !hasBus) return undefined;
+    const marker = Leaflet.marker([busLat, busLng], {
+      icon: Leaflet.divIcon({
+        className: 'vehicle3d-host',
+        html: '',
+        iconSize: [CANVAS_SIZE, CANVAS_SIZE],
+        iconAnchor: [CANVAS_HALF, CANVAS_HALF],
+      }),
+      interactive: false,
+      keyboard: false,
+      zIndexOffset: 100000,
+    }).addTo(map);
+    holdDuringZoom(marker);
+    markerRef.current = marker;
+    setHost(marker.getElement());
+    return () => {
+      markerRef.current = null;
+      setHost(null);
+      marker.remove();
+    };
+    // The effect below moves the marker; only its existence is keyed here.
+  }, [map, tilted, hasBus]);
+
+  // Layout effect: the marker moves in the same commit as the props, not a
+  // frame later. holdDuringZoom keeps it on its road through a zoom.
+  useLayoutEffect(() => {
+    if (hasBus) markerRef.current?.setLatLng([busLat, busLng]);
+  }, [hasBus, busLat, busLng, host]);
+
+  // Tilted map: the stage rotates under a bus fixed at the viewport centre.
   const measure = useCallback(() => {
     const anchor = anchorRef.current;
-    if (!anchor || !overlay || !map) return;
-    if (!tilted) {
-      const position = snappedPosition;
-      const point =
-        position?.length === 2 &&
-        Number.isFinite(position[0]) &&
-        Number.isFinite(position[1])
-          ? map.latLngToContainerPoint(position)
-          : Number.isFinite(lat) && Number.isFinite(lng)
-            ? map.latLngToContainerPoint([lat, lng])
-            : null;
-      if (!point) return;
-      anchor.style.left = `${point.x}px`;
-      anchor.style.top = `${point.y}px`;
-    }
+    if (!anchor || !overlay || !map || !tilted) return;
     const anchorBounds = anchor.getBoundingClientRect();
     const overlayBounds = overlay.getBoundingClientRect();
     const x = anchorBounds.left - overlayBounds.left;
@@ -474,10 +514,10 @@ export default function Vehicle3D({
         ? previous
         : { x, y },
     );
-  }, [map, overlay, tilted, lat, lng, snappedPosition]);
+  }, [map, overlay, tilted]);
 
   useEffect(() => {
-    if (!map || !overlay) return undefined;
+    if (!map || !overlay || !tilted) return undefined;
     log('mounted', { tilted, hasAnchor: !!anchorRef.current });
     measure();
     const animationFrame = requestAnimationFrame(measure);
@@ -503,13 +543,26 @@ export default function Vehicle3D({
     width: 0,
     height: 0,
     pointerEvents: 'none',
-    ...(tilted ? { left: '50%', top: '50%' } : { left: 0, top: 0 }),
+    left: '50%',
+    top: '50%',
   };
+
+  const canvasStyle = {
+    position: 'absolute',
+    left: tilted ? position?.x - CANVAS_HALF : 0,
+    top: tilted ? position?.y - CANVAS_HALF : 0,
+    width: CANVAS_SIZE,
+    height: CANVAS_SIZE,
+    zIndex: 650,
+    pointerEvents: 'none',
+    outline: DEBUG ? '2px dashed red' : 'none',
+  };
+  const canvasParent = tilted ? (position ? overlay : null) : host;
 
   return (
     <>
-      {createPortal(<div ref={anchorRef} aria-hidden="true" style={anchorStyle} />, mapContainer)}
-      {position &&
+      {tilted && createPortal(<div ref={anchorRef} aria-hidden="true" style={anchorStyle} />, mapContainer)}
+      {canvasParent &&
         createPortal(
           <Boundary>
             <Canvas
@@ -524,17 +577,8 @@ export default function Vehicle3D({
               }}
               dpr={[1, 2]}
               gl={{ alpha: true, antialias: true }}
-              onCreated={() => log('canvas created at', position)}
-              style={{
-                position: 'absolute',
-                left: position.x - 130,
-                top: position.y - 130,
-                width: 260,
-                height: 260,
-                zIndex: 650,
-                pointerEvents: 'none',
-                outline: DEBUG ? '2px dashed red' : 'none',
-              }}
+              onCreated={() => log('canvas created')}
+              style={canvasStyle}
             >
               <VehicleScene
                 heading={tilted ? 0 : vehicleHeading}
@@ -546,7 +590,7 @@ export default function Vehicle3D({
               />
             </Canvas>
           </Boundary>,
-          overlay,
+          canvasParent,
         )}
     </>
   );

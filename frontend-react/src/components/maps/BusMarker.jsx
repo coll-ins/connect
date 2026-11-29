@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { useMap } from 'react-leaflet';
 import { snapToRoute, pointAt, headingAt } from './route';
+import { holdDuringZoom } from './holdDuringZoom';
 
 const BUS_SVG = `
 <svg viewBox="0 0 40 40" width="44" height="44" xmlns="http://www.w3.org/2000/svg">
@@ -26,7 +27,7 @@ export default function BusMarker({ route, lat, lng }) {
       html: `<div class="bus-rot">${BUS_SVG}</div>`,
       iconSize: [44, 44], iconAnchor: [22, 22],
     });
-    st.marker = L.marker([0, 0], { icon, zIndexOffset: 1000, opacity: 0, title: 'Bus' }).addTo(map);
+    st.marker = holdDuringZoom(L.marker([0, 0], { icon, zIndexOffset: 1000, opacity: 0, title: 'Bus' })).addTo(map);
 
     const frame = (now) => {
       if (st.route && st.route.pts.length > 1 && st.s != null) {
