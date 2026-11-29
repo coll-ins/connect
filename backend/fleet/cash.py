@@ -55,6 +55,19 @@ def _bump(bus_id, declared=Decimal(0), confirmed=Decimal(0)):
         declared_total=F('declared_total') + declared, confirmed_total=F('confirmed_total') + confirmed)
 
 
+def _locked_balance(bus_id):
+    """The bus's balance row, locked until the transaction ends so two payments cannot both fit one debt."""
+    BusCashBalance.objects.get_or_create(bus_id=bus_id)
+    return BusCashBalance.objects.select_for_update().get(bus_id=bus_id)
+
+
+def _check_not_overpaid(bus_id, amount):
+    owed = _locked_balance(bus_id).outstanding
+    if amount > owed:
+        raise CashError(f'KES {amount} is more than the KES {max(owed, Decimal(0))} this bus owes. '
+                        'Declare the cash first, or confirm a smaller amount.', 400)
+
+
 def outstanding(bus_id):
     row = BusCashBalance.objects.filter(bus_id=bus_id).values_list('declared_total', 'confirmed_total').first()
     return (row[0] - row[1]) if row else Decimal(0)
@@ -64,7 +77,7 @@ def gate(settings, bus_id):
     """None when the bus may join a queue, else {'outstanding', 'limit'}. One query, none when the gate is off."""
     if settings is None or not settings.cash_gate_enabled:
         return None
-    owed = outstanding(bus_id)
+    owed = max(outstanding(bus_id), Decimal(0))
     if owed > settings.cash_gate_limit:
         return {'outstanding': owed, 'limit': settings.cash_gate_limit}
     return None
@@ -122,6 +135,8 @@ def count_seats(driver, actor, trip_id, seats, from_id=None, to_id=None, correct
                 raise CashError('Trip not found for your bus.', 404)
             if trip.status not in COUNTABLE:
                 raise CashError('Count seats once the trip is boarding.')
+            if seats == 0 and corrects_id is None:
+                raise CashError('Count at least 1 seat. Zero is only for correcting a wrong count.', 400)
             fare, from_id, to_id = stop_fare(trip, from_id, to_id)
             live = ShiftCashEntry.objects.filter(trip=trip, superseded_by__isnull=True)
             old = None
@@ -131,6 +146,10 @@ def count_seats(driver, actor, trip_id, seats, from_id=None, to_id=None, correct
                     raise CashError('That count is already corrected or is not on this trip.')
             if live.filter(from_stage_id=from_id, to_stage_id=to_id).exclude(pk=corrects_id).exists():
                 raise CashError('This trip is already counted. Send a correction to change it.')
+            others = live.exclude(pk=corrects_id).aggregate(n=Sum('seats'))['n'] or 0
+            if others + seats > trip.capacity:
+                raise CashError(f'That makes {others + seats} seats counted on a {trip.capacity}-seat trip. '
+                                'Check the count, or correct the earlier one.', 400)
             entry = ShiftCashEntry.objects.create(
                 shift=_shift_for(driver, now), trip=trip, seats=seats, from_stage_id=from_id,
                 to_stage_id=to_id, fare=fare, supersedes=old, counted_by=actor, created_at=now)
@@ -192,6 +211,8 @@ def decide(company_id, remittance_id, actor, outcome):
             return row
         if row.status != 'claimed':
             raise CashError(f'This payment was already {row.status}.')
+        if outcome == 'confirmed':
+            _check_not_overpaid(row.bus_id, row.amount)
         row.status, row.decided_by, row.decided_at = outcome, actor, timezone.now()
         row.save(update_fields=['status', 'decided_by', 'decided_at'])
         if outcome == 'confirmed':
@@ -199,16 +220,34 @@ def decide(company_id, remittance_id, actor, outcome):
         return row
 
 
-def mark_received(bus, actor, amount, ref=''):
-    """The manager took the cash in person (or saw the M-Pesa): a confirmed remittance in one step."""
+DUPLICATE_WINDOW = timedelta(minutes=2)
+
+
+def mark_received(bus, actor, amount, ref='', key=None):
+    """The manager took the cash in person (or saw the M-Pesa): a confirmed remittance in one step.
+    The same key again returns the first row. With no key, the same amount for the same bus within
+    two minutes is refused, so a double click cannot book the cash twice."""
     now = timezone.now()
     try:
         with transaction.atomic():
+            balance = _locked_balance(bus.pk)
+            if key is not None:
+                found = CashRemittance.objects.filter(company_id=bus.company_id, idempotency_key=key).first()
+                if found is not None:
+                    if found.bus_id != bus.pk or found.amount != amount:
+                        raise CashError('This request key was already used for a different payment.')
+                    return found, False
+            elif CashRemittance.objects.filter(bus=bus, amount=amount, status='confirmed', mpesa_ref='',
+                                               created_at__gte=now - DUPLICATE_WINDOW).exists():
+                raise CashError(f'KES {amount} was just recorded for this bus. Reload before recording it again.')
+            if amount > balance.outstanding:
+                raise CashError(f'KES {amount} is more than the KES {max(balance.outstanding, Decimal(0))} this '
+                                'bus owes. Record a smaller amount.', 400)
             row = CashRemittance.objects.create(
                 company_id=bus.company_id, bus=bus, amount=amount, mpesa_ref=ref, status='confirmed',
-                decided_by=actor, decided_at=now, created_at=now)
+                decided_by=actor, decided_at=now, created_at=now, idempotency_key=key)
             _bump(bus.pk, confirmed=amount)
-            return row
+            return row, True
     except IntegrityError:
         raise CashError('This M-Pesa code was already used.')
 
@@ -253,8 +292,9 @@ def set_route_fares(route, actor, items):
 def desk(bus, day):
     """One bus's day, from the ledgers. Totals are sums of the rows shown and nothing else."""
     start, end = day_bounds(day)
+    counted_ids = ShiftCashEntry.objects.filter(superseded_by__isnull=True).values('trip_id')
     trips = list(Trip.objects.filter(bus=bus, departure_at__gte=start, departure_at__lt=end)
-                 .exclude(status='cancelled').select_related('route').order_by('departure_at', 'id'))
+                 .filter(~Q(status='cancelled') | Q(pk__in=counted_ids)).select_related('route').order_by('departure_at', 'id'))
     ids = [t.pk for t in trips]
 
     counted, value = defaultdict(int), defaultdict(Decimal)
@@ -283,7 +323,7 @@ def desk(bus, day):
     rows = []
     for t in trips:
         n = counted.get(t.pk, 0)
-        row = {'trip_id': t.pk, 'route': t.route.name, 'departure_at': t.departure_at, 'status': t.status,
+        row = {'trip_id': t.pk, 'route': t.route.name, 'departure_at': t.departure_at, 'status': t.status, 'cancelled': t.status == 'cancelled',
                'seats_counted': n or None, 'seats_paid_app': paid.get(t.pk, 0),
                'seats_refunded': refunded.get(t.pk, 0), 'cash_recorded_seats': recorded_cash.get(t.pk, 0),
                'seats_cash': None, 'avg_fare': None, 'expected_cash': None, 'uncounted': n == 0,

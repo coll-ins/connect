@@ -1,6 +1,6 @@
 """Breaker P3: attacks on cash accounting and the fleet desk. Each test asserts the SAFE behaviour,
 so a failing test is a live bug."""
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import connection
@@ -39,10 +39,12 @@ class BrkCash(CashWorld, TestCase):
         self.count(seats=3)
         self.declare('120.00')
         rid = self.remit('5000.00')['id']
-        self.confirm(rid)
+        self.confirm(rid, expect=400)
         self.assertGreaterEqual(cash.outstanding(self.driver.bus_id), 0, 'negative outstanding = credit that evades the gate')
 
     def test_mark_received_twice_without_code_is_not_double_counted(self):
+        self.count(seats=10)
+        self.declare('500.00')
         for _ in range(2):
             self.api(self.manager).post('/api/fleet/remittance/mark-received/',
                                         {'fleet_number': self.fleet, 'amount': '500.00'}, format='json')
@@ -54,7 +56,7 @@ class BrkCash(CashWorld, TestCase):
 
     def test_same_passengers_cannot_be_counted_again_under_a_stop_pair(self):
         self.count(seats=10)
-        r = self.cond.post('/api/fleet/shift/count/', {'trip_id': self.trip.pk, 'seats': 10,
+        self.cond.post('/api/fleet/shift/count/', {'trip_id': self.trip.pk, 'seats': 10,
                            'from_stage_id': self.stage.pk, 'to_stage_id': self.end.pk}, format='json')
         total = sum(ShiftCashEntry.objects.filter(trip=self.trip, superseded_by__isnull=True).values_list('seats', flat=True))
         self.assertLessEqual(total, self.trip.capacity, f'{total} seats counted on a {self.trip.capacity}-seat trip')

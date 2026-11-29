@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { apiRequest } from '../../api';
 import AsyncPanel from '../../components/ui/AsyncPanel';
 import useAsyncData from '../../hooks/useAsyncData';
+import { createIntentKeys, withIdempotencyKey } from '../../utils/idempotency';
 import { formatMoney } from '../../utils/money';
 import './FleetDesk.css';
 
@@ -60,6 +61,8 @@ export default function FleetDesk({ readOnly = false }) {
   );
   const waiting = useAsyncData(() => apiRequest('/fleet/remittances/', { silent: true }), []);
   const [mark, setMark] = useState({ amount: '', ref: '' });
+  const [saving, setSaving] = useState(false);
+  const keys = useMemo(() => createIntentKeys(), []);
 
   const open = (event) => {
     event.preventDefault();
@@ -84,13 +87,18 @@ export default function FleetDesk({ readOnly = false }) {
     const ref = mark.ref.trim().toUpperCase();
     if (ref && !REF.test(ref)) { setError('An M-Pesa code is 10 capital letters and digits, or leave it empty for cash.'); return; }
     setError('');
+    setSaving(true);
     try {
+      const key = keys.keyFor(`${query.fleet}|${mark.amount.trim()}|${ref}`);
       await apiRequest('/fleet/remittance/mark-received/', {
-        method: 'POST', silent: true, body: { fleet_number: query.fleet, amount: mark.amount, mpesa_ref: ref },
+        method: 'POST', silent: true,
+        body: withIdempotencyKey({ fleet_number: query.fleet, amount: mark.amount, mpesa_ref: ref }, key),
       });
+      keys.clear();
       setMark({ amount: '', ref: '' });
       refresh();
     } catch (e) { setError(e.message || 'Not saved. Check the amount.'); }
+    setSaving(false);
   };
 
   const d = desk.data;
@@ -132,19 +140,20 @@ export default function FleetDesk({ readOnly = false }) {
               {d.totals.trips_uncounted > 0 && <p className="fd-note">{d.totals.trips_uncounted} trip(s) not counted yet: no cash is expected for them.</p>}
               <div className="fd-table-wrap">
                 <table className="fd-table">
-                  <thead><tr><th>Trip</th><th>Counted</th><th>Paid in app</th><th>Refunded</th><th>Cash seats</th><th>Average fare</th><th>Expected</th></tr></thead>
+                  <thead><tr><th>Trip</th><th>Counted</th><th>Paid in app</th><th>Refunded</th><th>Cash seats</th><th>Average fare</th><th>Expected cash</th></tr></thead>
                   <tbody>
-                    {d.trips.length === 0 && <tr><td colSpan="7">No trips for this bus on this day.</td></tr>}
+                    {d.trips.length === 0 && <tr className="fd-empty"><td colSpan="7">No trips for this bus on this day.</td></tr>}
                     {d.trips.map((t) => (
                       <tr key={t.trip_id}>
-                        <td>{t.route}<small>{time(t.departure_at)}, {t.status}</small></td>
-                        <td>{t.uncounted ? 'Not counted' : t.seats_counted}</td>
-                        <td>{t.seats_paid_app}</td>
-                        <td>{t.seats_refunded}</td>
-                        <td>{t.seats_cash ?? '--'}{t.paid_exceeds_count && <small>More paid than counted: recount</small>}
+                        <td className="fd-trip"><span className="fd-route" title={t.route}>{t.route}</span>
+                          <small>{time(t.departure_at)}, {t.cancelled ? 'cancelled after counting' : t.status}</small></td>
+                        <td data-label="Counted">{t.uncounted ? 'Not counted' : t.seats_counted}</td>
+                        <td data-label="Paid in app">{t.seats_paid_app}</td>
+                        <td data-label="Refunded">{t.seats_refunded}</td>
+                        <td data-label="Cash seats">{t.seats_cash ?? '--'}{t.paid_exceeds_count && <small>More paid than counted: recount</small>}
                           {!t.uncounted && t.seats_cash !== t.cash_recorded_seats && <small>{t.cash_recorded_seats} cash recorded in system</small>}</td>
-                        <td>{formatMoney(t.avg_fare)}</td>
-                        <td>{formatMoney(t.expected_cash)}</td>
+                        <td data-label="Average fare">{formatMoney(t.avg_fare)}</td>
+                        <td data-label="Expected cash">{formatMoney(t.expected_cash)}</td>
                       </tr>))}
                   </tbody>
                 </table>
@@ -152,9 +161,13 @@ export default function FleetDesk({ readOnly = false }) {
               <p className="fd-note">Stop fares set cash expected only. What passengers pay online is still the route price.</p>
               {d.trips.some((t) => t.spot_checks.length > 0) && (
                 <section aria-labelledby="fd-spot"><h2 id="fd-spot">Spot-checks</h2>
-                  <ul className="fd-list">{d.trips.flatMap((t) => t.spot_checks.map((s) => (
-                    <li key={`${t.trip_id}-${s.at}`} className="fd-remit"><span>{t.route} {time(t.departure_at)}: operator counted {s.counted}, conductor {s.conductor_count ?? 'none'}</span>
-                      {s.note && <small>{s.note}</small>}</li>)))}</ul></section>)}
+<div className="fd-spots">{d.trips.filter((t) => t.spot_checks.length > 0).map((t) => (
+                    <div key={t.trip_id} className="fd-spot">
+                      <h3 title={t.route}>{t.route}, {time(t.departure_at)}</h3>
+                      <ul className="fd-list">{t.spot_checks.map((s) => (
+                        <li key={s.at} className="fd-remit"><span>Operator counted {s.counted}, conductor {s.conductor_count ?? 'none'}</span>
+                          {s.note && <small>{s.note}</small>}</li>))}</ul>
+                    </div>))}</div></section>)}
               <section aria-labelledby="fd-shifts"><h2 id="fd-shifts">Declared</h2>
                 {d.shifts.length === 0 ? <p className="fd-note">No shift opened this day.</p> : (
                   <ul className="fd-list">{d.shifts.map((s) => (
@@ -170,7 +183,7 @@ export default function FleetDesk({ readOnly = false }) {
                       <input className="input" inputMode="decimal" value={mark.amount} required onChange={(e) => setMark({ ...mark, amount: e.target.value })} /></label>
                     <label className="fd-field"><span>M-Pesa code, if any</span>
                       <input className="input" value={mark.ref} maxLength={10} onChange={(e) => setMark({ ...mark, ref: e.target.value })} /></label>
-                    <button type="submit" className="btn">Mark received</button>
+                    <button type="submit" className="btn" disabled={saving}>{saving ? 'Saving...' : 'Mark received'}</button>
                   </form>)}
               </section>
             </>

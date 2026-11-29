@@ -17,6 +17,7 @@ from . import cash
 from .models import BusShift, CashRemittance, ShiftCashEntry
 from .views import _can_view_route, _company_id, _not_found, _own_driver
 
+DESK_FIRST, DESK_LAST = date(2000, 1, 1), date(2100, 12, 31)
 MONEY = dict(max_digits=10, decimal_places=2)
 
 
@@ -110,7 +111,7 @@ def my_cash(request):
 
 class CountSerializer(serializers.Serializer):
     trip_id = serializers.IntegerField(min_value=1)
-    seats = serializers.IntegerField(min_value=1, max_value=60)
+    seats = serializers.IntegerField(min_value=0, max_value=60)
     from_stage_id = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
     to_stage_id = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
     corrects_id = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
@@ -232,6 +233,7 @@ class MarkReceivedSerializer(serializers.Serializer):
     fleet_number = serializers.CharField(max_length=20)
     amount = serializers.DecimalField(min_value=cash.CENT, **MONEY)
     mpesa_ref = MpesaRef(max_length=40, required=False, allow_blank=True, default='')
+    idempotency_key = serializers.UUIDField(required=False, default=None)
 
 
 @api_view(['POST'])
@@ -247,11 +249,11 @@ def mark_received(request):
     if bus is None:
         return _not_found()
     try:
-        row = cash.mark_received(bus, request.user, d['amount'], d['mpesa_ref'])
+        row, created = cash.mark_received(bus, request.user, d['amount'], d['mpesa_ref'], d['idempotency_key'])
     except cash.CashError as exc:
         return _err(exc)
     row.bus = bus
-    return Response(_plain(_remit_json(row)), status=status.HTTP_201_CREATED)
+    return Response(_plain(_remit_json(row)), status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
 # ------------------------------------------------------------------ operator spot-check
@@ -298,6 +300,8 @@ def fleet_desk(request):
         day = date.fromisoformat(raw) if raw else timezone.localdate()
     except ValueError:
         return Response({'error': 'date must look like 2026-11-30.'}, status=status.HTTP_400_BAD_REQUEST)
+    if not DESK_FIRST <= day <= DESK_LAST:
+        return Response({'error': 'date must be between 2000 and 2100.'}, status=status.HTTP_400_BAD_REQUEST)
     fleet = request.query_params.get('fleet', '')
     bus = _bus_by_fleet(company_id, fleet) if len(fleet) <= 20 else None
     if bus is None:

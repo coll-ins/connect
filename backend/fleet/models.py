@@ -180,7 +180,7 @@ class ShiftCashEntry(Immutable):
     class Meta:
         indexes = [models.Index(fields=['trip'], name='fleet_cashentry_trip')]
         constraints = [
-            models.CheckConstraint(condition=Q(seats__gte=1, seats__lte=60), name='fleet_cashentry_seats_1_60'),
+            models.CheckConstraint(condition=Q(seats__gte=0, seats__lte=60), name='fleet_cashentry_seats_0_60'),
             models.CheckConstraint(condition=Q(fare__gte=0), name='fleet_cashentry_fare_gte_0'),
             models.CheckConstraint(
                 condition=Q(from_stage__isnull=True, to_stage__isnull=True)
@@ -220,10 +220,14 @@ class CashRemittance(models.Model):
                                    on_delete=models.SET_NULL, related_name='+')
     created_at = models.DateTimeField(default=timezone.now)
     decided_at = models.DateTimeField(null=True, blank=True)
+    # Sent by the manager's screen so a double click on "Mark received" books the cash once.
+    idempotency_key = models.UUIDField(null=True, blank=True)
 
     class Meta:
         indexes = [models.Index(fields=['bus', 'status'], name='fleet_remit_bus_status')]
         constraints = [
+            models.UniqueConstraint(fields=['company', 'idempotency_key'], condition=Q(idempotency_key__isnull=False),
+                                    name='fleet_remit_key_once_per_company'),
             models.UniqueConstraint(fields=['company', 'mpesa_ref'], condition=~Q(mpesa_ref=''),
                                     name='fleet_remit_ref_once_per_company'),
             models.CheckConstraint(condition=Q(amount__gt=0), name='fleet_remit_amount_gt_0'),
