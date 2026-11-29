@@ -1,5 +1,6 @@
 """Signup: one canonical phone, no 500 on spelling clashes, and a walk-in account can be claimed."""
 import unittest
+from unittest import mock
 
 from django.core.cache import cache
 from django.test import TestCase, TransactionTestCase, override_settings
@@ -15,6 +16,16 @@ def signup(phone, client=None, **extra):
     cache.clear()  # the per-phone signup throttle is not what these tests are about
     return (client or APIClient()).post(
         '/api/users/signup/', {'phone_number': phone, **GOOD, **extra}, format='json')
+
+
+def claim(phone, **extra):
+    """Sign up the way the page does for a walk-in phone: ask for the SMS code, then send it back."""
+    cache.clear()
+    client = APIClient()
+    with mock.patch('notifications.sms.send_signup_code_sms') as sms:
+        assert client.post('/api/users/signup/code/', {'phone_number': phone}, format='json').status_code == 200
+    code = sms.call_args.args[1] if sms.called else None
+    return client.post('/api/users/signup/', {'phone_number': phone, **GOOD, 'code': code, **extra}, format='json')
 
 
 class SignupPhoneTests(TestCase):
@@ -67,7 +78,7 @@ class WalkInClaimTests(WorldMixin, TestCase):
     def test_signup_claims_the_walk_in_account_and_keeps_its_history(self):
         walked = self.walk_in()
         booking = Booking.objects.get(user=walked)
-        r = signup(self.PHONE)
+        r = claim(self.PHONE)
         self.assertEqual(r.status_code, 201, r.content[:160])
         self.assertEqual(r.json()['user']['id'], walked.id)
         self.assertEqual(User.objects.filter(phone_number='+254755000333').count(), 1)
@@ -81,7 +92,7 @@ class WalkInClaimTests(WorldMixin, TestCase):
     def test_the_claimed_account_can_log_in_and_sees_its_history(self):
         walked = self.walk_in()
         booking = Booking.objects.get(user=walked)
-        signup(self.PHONE)
+        claim(self.PHONE)
         client = APIClient()
         r = client.post('/api/users/login/', {'phone_number': self.PHONE, 'password': GOOD['password']}, format='json')
         self.assertEqual(r.status_code, 200, r.content[:160])
@@ -91,16 +102,16 @@ class WalkInClaimTests(WorldMixin, TestCase):
 
     def test_a_weak_password_does_not_claim_the_account(self):
         walked = self.walk_in()
-        r = signup(self.PHONE, password='12345678')
+        r = claim(self.PHONE, password='12345678')
         self.assertEqual(r.status_code, 400, r.content[:160])
         walked.refresh_from_db()
         self.assertFalse(walked.has_usable_password())
 
     def test_a_claimed_account_cannot_be_claimed_again(self):
         self.walk_in()
-        self.assertEqual(signup(self.PHONE).status_code, 201)
+        self.assertEqual(claim(self.PHONE).status_code, 201)
         before = User.objects.get(phone_number='+254755000333').password
-        r = signup(self.PHONE, password='Another-pass-77')
+        r = claim(self.PHONE, password='Another-pass-77')
         self.assertEqual(r.status_code, 400)
         self.assertEqual(User.objects.get(phone_number='+254755000333').password, before)
 
@@ -110,7 +121,7 @@ class WalkInClaimTests(WorldMixin, TestCase):
         walked = self.walk_in()
         Wallet.objects.update_or_create(user=walked, defaults={'available_balance': Decimal('50.00')})
         before = User.objects.get(pk=walked.pk).password
-        r = signup(self.PHONE)
+        r = claim(self.PHONE)
         self.assertEqual(r.status_code, 400, r.content[:160])
         User.objects.create_user(username='real2', password='pw-123456', phone_number='+254755000777')
         self.assertEqual(r.content, signup('0755000777').content)
@@ -121,13 +132,13 @@ class WalkInClaimTests(WorldMixin, TestCase):
         from wallets.models import Wallet
         walked = self.walk_in()
         Wallet.objects.update_or_create(user=walked, defaults={'held_balance': Decimal('10.00')})
-        self.assertEqual(signup(self.PHONE).status_code, 400)
+        self.assertEqual(claim(self.PHONE).status_code, 400)
 
     def test_a_walk_in_account_with_an_empty_wallet_can_still_be_claimed(self):
         from wallets.models import Wallet
         walked = self.walk_in()
         Wallet.objects.get_or_create(user=walked)
-        self.assertEqual(signup(self.PHONE).status_code, 201)
+        self.assertEqual(claim(self.PHONE).status_code, 201)
 
     def test_a_real_account_cannot_be_claimed(self):
         real = User.objects.create_user(username='real', password='pw-123456', phone_number='+254755000444')
@@ -148,15 +159,15 @@ class WalkInClaimTests(WorldMixin, TestCase):
     def test_an_inactive_walk_in_account_cannot_be_claimed(self):
         walked = self.walk_in()
         User.objects.filter(pk=walked.pk).update(is_active=False)
-        r = signup(self.PHONE)
+        r = claim(self.PHONE)
         self.assertEqual(r.status_code, 400, r.content[:160])
         walked.refresh_from_db()
         self.assertFalse(walked.has_usable_password())
 
     def test_the_refusal_body_matches_the_one_for_a_real_account(self):
         self.walk_in()
-        self.assertEqual(signup(self.PHONE).status_code, 201)
-        claimed_again = signup(self.PHONE)
+        self.assertEqual(claim(self.PHONE).status_code, 201)
+        claimed_again = claim(self.PHONE)
         User.objects.create_user(username='real2', password='pw-123456', phone_number='+254755000666')
         self.assertEqual(claimed_again.content, signup('0755000666').content)
 
@@ -167,9 +178,14 @@ class WalkInClaimRaceTests(WorldMixin, TransactionTestCase):
         self.api(self.op_all).post(
             f'/api/bookings/walk-in/{self.trip1.id}/', {'seats': 1, 'phone_number': '0755000777'}, format='json')
         from bookings.tests.review_base import run_together
-        out, errs = run_together([
-            lambda: signup('0755000777', password='First-pass-9911').status_code,
-            lambda: signup('0755000777', password='Second-pass-9922').status_code,
-        ])
+        cache.clear()
+        with mock.patch('notifications.sms.send_signup_code_sms') as sms:
+            APIClient().post('/api/users/signup/code/', {'phone_number': '0755000777'}, format='json')
+        code = sms.call_args.args[1]
+
+        def go(password):
+            return APIClient().post('/api/users/signup/', {
+                'phone_number': '0755000777', **GOOD, 'password': password, 'code': code}, format='json').status_code
+        out, errs = run_together([lambda: go('First-pass-9911'), lambda: go('Second-pass-9922')])
         self.assertEqual(errs, [], errs)
         self.assertEqual(sorted(out), [201, 400])

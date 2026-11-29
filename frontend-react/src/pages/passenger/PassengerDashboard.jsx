@@ -12,7 +12,7 @@ import useAsyncData from '../../hooks/useAsyncData';
 import { formatMoney as money } from '../../utils/money';
 import { deriveStatus } from '../../utils/loadStatus';
 import { createIntentKeys, withIdempotencyKey } from '../../utils/idempotency';
-import { MAX_SEATS_PER_BOOKING, bookingClosedMessage, seatLimitMessage, shouldCheckPaymentStatus } from '../../utils/payment';
+import { MAX_SEATS_PER_BOOKING, bookingClosedMessage, seatLimitMessage, shouldCheckPaymentStatus, paystackCheckoutUrl } from '../../utils/payment';
 import { canOpenTripMap, isActiveBooking } from './liveMapUtils';
 import WalletPayOption from './WalletPayOption';
 import { walletPayErrorMessage } from '../../utils/wallet';
@@ -155,7 +155,7 @@ function PaymentModal({
       const data = await apiRequest(`/bookings/payments/${booking.booking_id}/paystack/`, {
         method:'POST', body:{callback_url:`${window.location.origin}/passenger/payment/${booking.booking_id}`}
       });
-      window.location.href = data.authorization_url;
+      window.location.href = paystackCheckoutUrl(data.authorization_url);
     } catch(e){
       if (shouldCheckPaymentStatus(e)) {
         setMessage('We could not confirm that the card checkout started. Check the payment status before you try again.');

@@ -30,10 +30,10 @@ class BadIdTests(WorldMixin, TestCase):
                 'trip_id': bad, 'incident_type': 'breakdown', 'description': 'x'}, format='json')
             self.assertEqual(r.status_code, 400, (bad, r.content[:200]))
 
-    def test_login_with_a_non_string_phone_is_a_plain_401(self):
+    def test_login_with_a_non_string_phone_is_a_plain_400(self):
         for phone in (['a'], {'a': 1}, 12345, 1.5):
             r = APIClient().post('/api/users/login/', {'phone_number': phone, 'password': 'x'}, format='json')
-            self.assertEqual(r.status_code, 401, (phone, r.status_code))
+            self.assertEqual(r.status_code, 400, (phone, r.status_code))
 
     def test_walk_in_and_wallet_huge_values_are_client_errors(self):
         cache.clear()

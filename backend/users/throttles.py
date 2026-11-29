@@ -1,9 +1,9 @@
 from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle
 
 
-class SignupPhoneThrottle(SimpleRateThrottle):
-    """Limit account creation attempts per phone number."""
-    scope = 'signup'
+class _PhoneThrottle(SimpleRateThrottle):
+    """Per-phone bucket for the signup code. Signup itself has no per-phone bucket:
+    junk posts for someone's number must not lock the real owner out."""
 
     def get_cache_key(self, request, view):
         try:
@@ -14,6 +14,18 @@ class SignupPhoneThrottle(SimpleRateThrottle):
         if not digits:
             return None
         return self.cache_format % {'scope': self.scope, 'ident': digits[-9:]}
+
+
+class SignupCodePhoneThrottle(_PhoneThrottle):
+    scope = 'signup_code'
+
+
+class SignupCodeIPThrottle(AnonRateThrottle):
+    scope = 'signup_code_ip'
+
+
+class AdminSignupThrottle(AnonRateThrottle):
+    scope = 'admin_signup'
 
 
 class SignupIPThrottle(AnonRateThrottle):
@@ -53,6 +65,33 @@ def _failure_keys(phone, ip):
         return None, None
     generation = cache.get(f'login_gen:{ident}', 0)
     return f'login_fail:{ident}', f'login_fail:{ident}:{generation}:{ip}'
+
+
+def _bump(key):
+    """Add one to a counter that lives for the window; returns the new value."""
+    from django.core.cache import cache
+
+    if cache.add(key, 1, LOGIN_FAILURE_WINDOW):
+        return 1
+    try:
+        return cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, LOGIN_FAILURE_WINDOW)
+        return 1
+
+
+def reserve_login_attempt(phone, ip):
+    """Count this attempt BEFORE the password is checked; True when over the limit.
+
+    Counting after the check lets a burst of parallel guesses all pass the
+    "blocked?" test before any failure is recorded. A success clears the counters.
+    """
+    phone_key, client_key = _failure_keys(phone, ip)
+    if not phone_key:
+        return False
+    over_client = _bump(client_key) > LOGIN_FAILURES_PER_CLIENT
+    over_phone = _bump(phone_key) > LOGIN_FAILURES_PER_PHONE
+    return over_client or over_phone
 
 
 def login_blocked(phone, ip):

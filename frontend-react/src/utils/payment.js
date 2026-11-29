@@ -35,3 +35,16 @@ export function seatLimitMessage(err) {
   if (err?.data?.code !== 'seat_limit') return null;
   return `You can book up to ${MAX_SEATS_PER_BOOKING} seats at a time. Lower the number of seats and try again.`;
 }
+
+// Only leave the app for Paystack's own checkout over HTTPS. The URL comes from our API,
+// but if that response were ever tampered with this stops a redirect to a look-alike page.
+export function paystackCheckoutUrl(url) {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.toLowerCase();
+    if (u.protocol === 'https:' && (host === 'paystack.com' || host.endsWith('.paystack.com'))) return u.href;
+  } catch { /* not a URL */ }
+  const err = new Error('The payment page address was not Paystack. Payment was not started.');
+  err.status = 400;
+  throw err;
+}

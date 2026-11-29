@@ -347,11 +347,13 @@ def claim_booking_refund(booking, fault_party):
         if not payment.provider_reference:
             raise ValueError('Digital payment has no provider reference.')
 
-        # Paystack rejects refunds below KES 5.
+        # Paystack rejects refunds below KES 5. Nothing can be sent back, so the fare is settled to
+        # the company like any kept fare instead of sitting unpaid with the platform forever.
         if refund_amount < Decimal('5.00'):
             payment.refund_amount = refund_amount
             payment.refund_status = 'not_requested'
-            payment.save(update_fields=['refund_amount', 'refund_status'])
+            payment.settlement_status = 'eligible'
+            payment.save(update_fields=['refund_amount', 'refund_status', 'settlement_status'])
             return refund_amount, None
 
         # Refuse impossible refunds BEFORE any money moves.
@@ -1015,7 +1017,7 @@ def confirm_booking_payment(*, paid_amount, currency, reference=None, payment_id
         else:
             try:
                 paid = int(paid_amount)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 problem = 'amount unreadable in webhook'
         expected = int(payment.amount * Decimal('100'))
         if problem is None:

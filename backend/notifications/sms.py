@@ -61,6 +61,11 @@ def send_driver_sms(phone_number, booking_number, driver_name, driver_phone, bus
     return _send(message, [phone_number], 'driver')
 
 
+def send_signup_code_sms(phone_number, code):
+    return _send(f"Connect App: your sign-up code is {code}. It expires in 10 minutes. Do not share it.",
+                 [phone_number], 'signup-code')
+
+
 def send_admin_alert_sms(message):
     """Send an alert SMS to all configured admin phone numbers."""
     numbers = getattr(settings, 'ADMIN_ALERT_PHONE_NUMBERS', [])

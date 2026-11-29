@@ -12,7 +12,7 @@ from django.views.decorators.csrf import csrf_exempt
 from . import pay, ussd
 
 log = logging.getLogger(__name__)
-MAX_BODY = 20_000
+MAX_BODY = 1_000_000   # a real callback is tiny; a big one is still read so no payment is lost
 ACCEPTED = {'ResultCode': 0, 'ResultDesc': 'Accepted'}
 
 

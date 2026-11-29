@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { paystackCheckoutUrl } from '../../utils/payment';
 import { apiRequest } from '../../api';
 import AsyncPanel from '../../components/ui/AsyncPanel';
 import { formatMoney } from '../../utils/money';
@@ -40,7 +41,7 @@ export function TopUpForm() {
         silent: true,
       });
       // Stay busy while the browser leaves for the Paystack page.
-      window.location.assign(data.authorization_url);
+      window.location.assign(paystackCheckoutUrl(data.authorization_url));
     } catch (e) {
       const text = topupErrorMessage(e);
       if (FIELD_CODES.includes(e?.data?.code)) {

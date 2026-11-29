@@ -56,3 +56,16 @@
 }
 .auth-switch a[aria-current='page'] { background: var(--surface-3); color: var(--text); }
 .auth-switch a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Shown only when the server asks to confirm the phone: grouped with the number it proves. */
+.code-step {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+.code-step .input { font-variant-numeric: tabular-nums; letter-spacing: 0.2em; }
+.code-step .btn { min-height: 44px; justify-self: start; }
+@media (max-width: 480px) { .code-step .btn { justify-self: stretch; } }

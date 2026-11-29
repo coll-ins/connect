@@ -17,6 +17,11 @@ D = Decimal
 
 
 class LatePaymentTests(PayWorld, TestCase):
+    def setUp(self):
+        super().setUp()
+        # A late credit is only made on a confirmation from Safaricom's own addresses.
+        self.enterContext(override_settings(DARAJA_CALLBACK_IPS=['196.201.214.0/24']))
+
     def late(self, status='expired', **extra):
         p = self.payment(status=status, checkout='ws_late', age_min=30, **extra)
         with mock.patch('notifications.push.notify_users') as push, \

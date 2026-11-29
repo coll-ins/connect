@@ -2,9 +2,10 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from users.identity import is_driver_account_for
 from users.route_scope import can_handle_route
+from users.ws_auth import RecheckedPush
 
 
-class BookingLiveConsumer(AsyncJsonWebsocketConsumer):
+class BookingLiveConsumer(RecheckedPush, AsyncJsonWebsocketConsumer):
     async def connect(self):
         self.booking_id = int(self.scope["url_route"]["kwargs"]["booking_id"])
         self.group = None
@@ -28,7 +29,7 @@ class BookingLiveConsumer(AsyncJsonWebsocketConsumer):
             await self.channel_layer.group_discard(self.group, self.channel_name)
 
     async def live_update(self, event):
-        await self.send_json(event["payload"])
+        await self.push(event["payload"])
 
     @database_sync_to_async
     def _allowed(self, user):

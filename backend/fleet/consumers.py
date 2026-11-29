@@ -4,9 +4,10 @@ from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from users.identity import is_driver_account_for
 from users.permissions import COMPANY_ROLES
 from users.route_scope import can_handle_route
+from users.ws_auth import RecheckedPush
 
 
-class _FleetConsumer(AsyncJsonWebsocketConsumer):
+class _FleetConsumer(RecheckedPush, AsyncJsonWebsocketConsumer):
     """Pushes a nudge when a queue changes; the page then reloads it over HTTP."""
 
     prefix = ''
@@ -30,7 +31,7 @@ class _FleetConsumer(AsyncJsonWebsocketConsumer):
             await self.channel_layer.group_discard(self.group, self.channel_name)
 
     async def fleet_update(self, event):
-        await self.send_json(event['payload'])
+        await self.push(event['payload'])
 
 
 class StageBoardConsumer(_FleetConsumer):
