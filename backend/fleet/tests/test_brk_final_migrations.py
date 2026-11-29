@@ -48,7 +48,7 @@ class DirtyMigration(TransactionTestCase):
 
     def test_forward_then_back_then_forward_on_dirty_data(self):
         apps = migrate(OLD)
-        s_a = self.seed(apps)
+        self.seed(apps)
         apps = migrate([('buses', '0005_bus_unique_fleet_key'), ('drivers', '0007_link_drivers_to_buses'),
                         ('companies', '0026_mark_main_stages'), ('fleet', '0003_cash_fixes')])
         Bus, Driver = apps.get_model('buses', 'Bus'), apps.get_model('drivers', 'Driver')

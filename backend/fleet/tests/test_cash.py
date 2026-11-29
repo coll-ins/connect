@@ -128,7 +128,7 @@ def ledger_problems(bus, day):
         problems.append('remitted differs from the confirmed remittances')
     owed = (ShiftDeclaration.objects.filter(shift__bus=bus, superseded_by__isnull=True).aggregate(n=Sum('amount'))['n']
             or D(0)) - (CashRemittance.objects.filter(bus=bus, status='confirmed').aggregate(n=Sum('amount'))['n']
-                        or D(0))
+                        or D(0)) + cash.undeclared_expected(bus.pk)
     if t['outstanding'] != owed:
         problems.append(f'outstanding {t["outstanding"]} differs from the ledgers {owed}')
     if t['declared'] is not None and t['variance'] != t['declared'] - t['expected_cash']:
@@ -431,7 +431,7 @@ class GateTests(CashWorld, TestCase):
         r = self.reserve(self.driver, 0, at=5, expect=409)
         self.assertIn('Remit your cash first', r.json()['error'])
         self.owe(500)                                          # exactly the limit is allowed
-        self.reserve(self.driver, 0, at=10)
+        self.fix(self.driver, 0, at=10)                        # standing there: the next fix joins
         self.assertEqual(self.entry(self.driver).state, 'present')
 
     def test_confirming_a_remittance_lifts_the_block(self):
@@ -442,7 +442,7 @@ class GateTests(CashWorld, TestCase):
         self.assertIn('Remit your cash first', status['cash_block'])
         r = CashRemittance.objects.create(company=self.company, bus=self.driver.bus, amount=D(300))
         self.confirm(r.pk)
-        self.reserve(self.driver, 0, at=20)
+        self.fix(self.driver, 0, at=20)                        # standing there: the next fix joins
         self.assertEqual(self.entry(self.driver).state, 'present')
         self.assertIsNone(self.api(self.driver.account).get('/api/fleet/queue/').json().get('cash_block'))
 
@@ -647,7 +647,8 @@ class DeskTests(CashWorld, TestCase):
         tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
         out = self.desk(date=tomorrow)
         self.assertEqual((out['totals']['trips'], out['totals']['declared'], out['totals']['remitted']), (0, None, '0.00'))
-        self.assertEqual(out['totals']['outstanding'], '450.00')   # what the bus owes does not reset at midnight
+        # what the bus owes does not reset at midnight: 450 declared-unconfirmed + 3 counted seats at 100 never declared
+        self.assertEqual(out['totals']['outstanding'], '750.00')
         self.assertEqual(ledger_problems(self.driver.bus, timezone.localdate()), [])
 
     def test_fleet_number_is_found_however_it_is_typed(self):

@@ -89,7 +89,7 @@ export default function ConductorCash() {
         {data && !data.fleet_number && <p className="cc-lead">Your account is not linked to a bus yet. Ask your manager to set your fleet number.</p>}
         {data && data.fleet_number && (<>
           <section className="cc-owe" aria-label="Cash you owe">
-            <span>Unremitted cash, {data.fleet_number}</span>
+            <span>Cash you owe, {data.fleet_number} (declared or counted, not yet confirmed)</span>
             <strong>{formatMoney(data.outstanding)}</strong>
             {data.gate.blocked && <p role="alert">Over the limit of {formatMoney(data.gate.limit)}: you cannot join the stage queue until your manager confirms a remittance.</p>}
           </section>

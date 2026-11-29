@@ -42,7 +42,7 @@ class FinalSeams(CashWorld, TestCase):
         self.settings.cash_gate_limit = D('99999999.00')
         self.settings.save()
         self.owe(self.driver, '0')
-        e = queue.override(self.settings, self.stage, self.operator, 'admit', 'x' * 200, bus_id=self.driver.bus_id)
+        queue.override(self.settings, self.stage, self.operator, 'admit', 'x' * 200, bus_id=self.driver.bus_id)
         ev = QueueEvent.objects.get(kind='override_admit')
         self.assertIn('cash gate overridden', ev.reason)
         self.assertLessEqual(len(ev.reason), 200)
@@ -55,6 +55,8 @@ class FinalSeams(CashWorld, TestCase):
             queue.reserve(self.settings, row, self.stage, self.manager)
 
     def test_declaration_after_trip_end_lands_on_the_shift_that_holds_the_counts(self):
+        self.settings.cash_gate_enabled = False  # with the gate on, a bus owing its counted cash cannot join
+        self.settings.save()
         self.count(seats=5)
         s1 = BusShift.objects.get()
         queue.close_shift_for_trip(self.trip)          # trip end
