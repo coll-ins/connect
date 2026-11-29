@@ -13,7 +13,7 @@ from buses.models import Bus, fleet_key
 from companies.models import PickupStage, Route, Trip
 from connect.ids import parse_id
 
-from . import cash
+from . import cash, pay
 from .models import BusShift, CashRemittance, ShiftCashEntry
 from .views import _can_view_route, _company_id, _not_found, _own_driver
 
@@ -99,6 +99,7 @@ def _conductor_view(driver):
                    'counts': by_trip.get(t.pk, [])} for t in trips],
         'remittances': [_remit_json(r) for r in recent],
         'pay_reference': driver.bus.bus_number if driver.bus_id else None,
+        'paybill': pay.paybill_info(driver.bus.bus_number if driver.bus_id else None),
     }
 
 

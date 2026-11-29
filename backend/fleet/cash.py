@@ -4,7 +4,7 @@ what is therefore owed in cash, what was declared and what reached the company.
 Cash comes only from the conductor's seat count. Nothing is estimated from
 bookings: no count for a trip means no expected cash for it.
 
-  cash seats = counted - paid in app (boarded, digital or wallet) - refunded after boarding
+  cash seats = counted - paid in app (boarded, digital or wallet; USSD payments that M-Pesa confirmed) - refunded after boarding
   expected   = cash seats x the counted seats' average cash fare
   variance   = declared - expected
   outstanding = declared - confirmed remittances (all days), plus the expected cash of counted
@@ -23,7 +23,7 @@ from bookings.models import Booking
 from companies.models import PickupStage, Trip
 
 from .models import (BusCashBalance, BusShift, CashRemittance, CashSpotCheck, FareChange, RouteStopFare,
-                     ShiftCashEntry, ShiftDeclaration)
+                     ShiftCashEntry, ShiftDeclaration, UssdPayment)
 
 MPESA_RE = re.compile(r'[A-Z0-9]{10}')
 COUNTABLE = ('boarding', 'departed', 'completed')
@@ -91,7 +91,7 @@ def undeclared_trip_ids(bus_id):
 def undeclared_expected(bus_id):
     """Expected cash of the counted trips nobody has declared."""
     ids = undeclared_trip_ids(bus_id)
-    counted, value, paid, refunded, _ = _trip_figures(ids)
+    counted, value, paid, refunded, _, _ = _trip_figures(ids)
     return sum((_expected(counted[t], paid[t], refunded[t], value[t]) for t in ids if counted[t]), Decimal(0))
 
 
@@ -325,7 +325,8 @@ def set_route_fares(route, actor, items):
 # ------------------------------------------------------------------ the desk
 
 def _trip_figures(ids):
-    """Per trip: seats counted, their fare value, seats paid in app, seats refunded, cash bookings recorded."""
+    """Per trip: seats counted, their fare value, seats paid in app (a confirmed USSD payment is one), seats
+    refunded, cash bookings recorded, and the USSD payments themselves."""
     counted, value = defaultdict(int), defaultdict(Decimal)
     for e in ShiftCashEntry.objects.filter(trip_id__in=ids, superseded_by__isnull=True):
         counted[e.trip_id] += e.seats
@@ -342,7 +343,15 @@ def _trip_figures(ids):
             refunded[row['trip_id']] += row['n']
         else:
             paid[row['trip_id']] += row['n']
-    return counted, value, paid, refunded, recorded_cash
+    ussd = defaultdict(list)
+    for u in (UssdPayment.objects.filter(trip_id__in=ids, status='paid').select_related('from_stage', 'to_stage')
+              .order_by('paid_at', 'id')):
+        paid[u.trip_id] += u.seats
+        ussd[u.trip_id].append({
+            'id': u.pk, 'seats': u.seats, 'from': u.from_stage.name if u.from_stage else None,
+            'to': u.to_stage.name if u.to_stage else None, 'fare': u.fare, 'fee': u.fee, 'amount': u.amount,
+            'receipt': u.receipt, 'phone_end': u.phone[-3:], 'paid_at': u.paid_at})
+    return counted, value, paid, refunded, recorded_cash, ussd
 
 
 def _expected(n, paid, refunded, value):
@@ -359,7 +368,7 @@ def desk(bus, day):
     ids = [t.pk for t in trips]
 
     owed_ids = undeclared_trip_ids(bus.pk)
-    counted, value, paid, refunded, recorded_cash = _trip_figures(set(ids) | owed_ids)
+    counted, value, paid, refunded, recorded_cash, ussd = _trip_figures(set(ids) | owed_ids)
     owed_undeclared = sum((_expected(counted[t], paid[t], refunded[t], value[t]) for t in owed_ids if counted[t]),
                           Decimal(0))
 
@@ -374,6 +383,7 @@ def desk(bus, day):
         n = counted.get(t.pk, 0)
         row = {'trip_id': t.pk, 'route': t.route.name, 'departure_at': t.departure_at, 'status': t.status, 'cancelled': t.status == 'cancelled',
                'seats_counted': n or None, 'seats_paid_app': paid.get(t.pk, 0),
+               'seats_paid_ussd': sum(u['seats'] for u in ussd.get(t.pk, ())), 'ussd_payments': ussd.get(t.pk, []),
                'seats_refunded': refunded.get(t.pk, 0), 'cash_recorded_seats': recorded_cash.get(t.pk, 0),
                'seats_cash': None, 'avg_fare': None, 'expected_cash': None, 'uncounted': n == 0,
                'paid_exceeds_count': False, 'spot_checks': checks.get(t.pk, [])}
