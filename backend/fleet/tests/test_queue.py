@@ -224,6 +224,8 @@ class PromotionTests(QueueWorld, TestCase):
         self.assertEqual(Trip.objects.get(driver=self.a).status, 'departed')
         self.assertEqual(self.entry(self.a).state, 'departed')
         self.assertEqual(self.secs(self.entry(self.b).promoted_at), 20)
+        self.fix(self.a, 250, at=30)                              # still inside the radius: a departed bus stays out
+        self.assertEqual(self.entry(self.a).state, 'departed')
 
     def test_a_failing_queue_hook_never_breaks_the_departure_or_the_ping(self):
         Trip.objects.create(route=self.route, driver=self.a, bus=self.a.bus, capacity=14, status='boarding',

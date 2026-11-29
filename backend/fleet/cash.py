@@ -7,7 +7,8 @@ bookings: no count for a trip means no expected cash for it.
   cash seats = counted - paid in app (boarded, digital or wallet) - refunded after boarding
   expected   = cash seats x the counted seats' average cash fare
   variance   = declared - expected
-  outstanding = declared - confirmed remittances (all days)
+  outstanding = declared - confirmed remittances (all days), plus the expected cash of counted
+                shifts with no declaration (a conductor cannot owe nothing by never declaring)
 """
 import re
 from collections import defaultdict
@@ -15,7 +16,7 @@ from datetime import datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import IntegrityError, transaction
-from django.db.models import F, Q, Sum
+from django.db.models import Exists, F, OuterRef, Q, Sum
 from django.utils import timezone
 
 from bookings.models import Booking
@@ -68,9 +69,34 @@ def _check_not_overpaid(bus_id, amount):
                         'Declare the cash first, or confirm a smaller amount.', 400)
 
 
-def outstanding(bus_id):
+def ledger_outstanding(bus_id):
+    """Declared minus confirmed: the part a manager can confirm a remittance against."""
     row = BusCashBalance.objects.filter(bus_id=bus_id).values_list('declared_total', 'confirmed_total').first()
     return (row[0] - row[1]) if row else Decimal(0)
+
+
+def _live_declarations():
+    return ShiftDeclaration.objects.filter(superseded_by__isnull=True)
+
+
+def undeclared_trip_ids(bus_id):
+    """Trips counted on shifts that have no live declaration (and on no declared shift)."""
+    live = ShiftCashEntry.objects.filter(superseded_by__isnull=True, shift__bus_id=bus_id)
+    declared_shifts = _live_declarations().values('shift_id')
+    return set(live.exclude(shift__in=declared_shifts)
+               .exclude(trip__in=live.filter(shift__in=declared_shifts).values('trip_id'))
+               .values_list('trip_id', flat=True))
+
+
+def undeclared_expected(bus_id):
+    """Expected cash of the counted trips nobody has declared."""
+    ids = undeclared_trip_ids(bus_id)
+    counted, value, paid, refunded, _ = _trip_figures(ids)
+    return sum((_expected(counted[t], paid[t], refunded[t], value[t]) for t in ids if counted[t]), Decimal(0))
+
+
+def outstanding(bus_id):
+    return ledger_outstanding(bus_id) + undeclared_expected(bus_id)
 
 
 def gate(settings, bus_id):
@@ -163,8 +189,14 @@ def declare(driver, actor, amount, shift_id=None, correct=False):
     now = timezone.now()
     with transaction.atomic():
         shifts = BusShift.objects.select_for_update().filter(driver_id=driver.pk)
-        shift = shifts.filter(pk=shift_id).first() if shift_id else \
-            (shifts.filter(closed_at__isnull=True).first() or shifts.order_by('-opened_at', '-id').first())
+        if shift_id:
+            shift = shifts.filter(pk=shift_id).first()
+        else:
+            # The shift that holds counts nobody declared (a trip end may have opened an empty one since).
+            pending = ShiftCashEntry.objects.filter(superseded_by__isnull=True, shift=OuterRef('pk'))
+            shift = (shifts.filter(Exists(pending)).exclude(Exists(_live_declarations().filter(shift=OuterRef('pk'))))
+                     .order_by('-opened_at', '-id').first()
+                     or shifts.filter(closed_at__isnull=True).first() or shifts.order_by('-opened_at', '-id').first())
         if shift is None:
             raise CashError('You have no shift to close.', 404)
         current = shift.declarations.filter(superseded_by__isnull=True).first()
@@ -176,6 +208,9 @@ def declare(driver, actor, amount, shift_id=None, correct=False):
         if shift.closed_at is None:
             shift.closed_at = now
             shift.save(update_fields=['closed_at'])
+        if shift.undeclared:
+            shift.undeclared = False
+            shift.save(update_fields=['undeclared'])
         row = ShiftDeclaration.objects.create(shift=shift, amount=amount, supersedes=current,
                                               declared_by=actor, created_at=now)
         _bump(shift.bus_id, declared=amount - (current.amount if current else 0))
@@ -289,14 +324,8 @@ def set_route_fares(route, actor, items):
 
 # ------------------------------------------------------------------ the desk
 
-def desk(bus, day):
-    """One bus's day, from the ledgers. Totals are sums of the rows shown and nothing else."""
-    start, end = day_bounds(day)
-    counted_ids = ShiftCashEntry.objects.filter(superseded_by__isnull=True).values('trip_id')
-    trips = list(Trip.objects.filter(bus=bus, departure_at__gte=start, departure_at__lt=end)
-                 .filter(~Q(status='cancelled') | Q(pk__in=counted_ids)).select_related('route').order_by('departure_at', 'id'))
-    ids = [t.pk for t in trips]
-
+def _trip_figures(ids):
+    """Per trip: seats counted, their fare value, seats paid in app, seats refunded, cash bookings recorded."""
     counted, value = defaultdict(int), defaultdict(Decimal)
     for e in ShiftCashEntry.objects.filter(trip_id__in=ids, superseded_by__isnull=True):
         counted[e.trip_id] += e.seats
@@ -313,6 +342,26 @@ def desk(bus, day):
             refunded[row['trip_id']] += row['n']
         else:
             paid[row['trip_id']] += row['n']
+    return counted, value, paid, refunded, recorded_cash
+
+
+def _expected(n, paid, refunded, value):
+    """Expected cash for a counted trip: cash seats at the counted seats' average fare."""
+    return money(max(n - paid - refunded, 0) * value / n)
+
+
+def desk(bus, day):
+    """One bus's day, from the ledgers. Totals are sums of the rows shown and nothing else."""
+    start, end = day_bounds(day)
+    counted_ids = ShiftCashEntry.objects.filter(superseded_by__isnull=True).values('trip_id')
+    trips = list(Trip.objects.filter(bus=bus, departure_at__gte=start, departure_at__lt=end)
+                 .filter(~Q(status='cancelled') | Q(pk__in=counted_ids)).select_related('route').order_by('departure_at', 'id'))
+    ids = [t.pk for t in trips]
+
+    owed_ids = undeclared_trip_ids(bus.pk)
+    counted, value, paid, refunded, recorded_cash = _trip_figures(set(ids) | owed_ids)
+    owed_undeclared = sum((_expected(counted[t], paid[t], refunded[t], value[t]) for t in owed_ids if counted[t]),
+                          Decimal(0))
 
     checks = defaultdict(list)
     for c in CashSpotCheck.objects.filter(trip_id__in=ids).select_related('actor').order_by('created_at', 'id'):
@@ -333,7 +382,7 @@ def desk(bus, day):
             row['paid_exceeds_count'] = seats_cash < 0
             row['seats_cash'] = max(seats_cash, 0)
             row['avg_fare'] = money(value[t.pk] / n)
-            row['expected_cash'] = money(row['seats_cash'] * value[t.pk] / n)
+            row['expected_cash'] = _expected(n, paid[t.pk], refunded[t.pk], value[t.pk])
         rows.append(row)
 
     shifts = list(BusShift.objects.filter(bus=bus, opened_at__gte=start, opened_at__lt=end)
@@ -345,7 +394,6 @@ def desk(bus, day):
         .order_by('created_at', 'id'))
     day_remits = [r for r in remits if r.status == 'confirmed']
     pending = [r for r in remits if r.status == 'claimed']
-    balance = BusCashBalance.objects.filter(bus=bus).first()
 
     counted_rows = [r for r in rows if not r['uncounted']]
     declared = sum((d.amount for d in declared_by.values()), Decimal(0)) if declared_by else None
@@ -357,7 +405,7 @@ def desk(bus, day):
         'seats_cash': sum(r['seats_cash'] for r in counted_rows),
         'expected_cash': expected, 'declared': declared,
         'remitted': sum((r.amount for r in day_remits), Decimal(0)),
-        'outstanding': balance.outstanding if balance else Decimal(0),
+        'outstanding': ledger_outstanding(bus.pk) + owed_undeclared,
         'variance': (declared - expected) if declared is not None else None,
     }
     return {

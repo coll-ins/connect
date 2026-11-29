@@ -18,7 +18,7 @@ function Totals({ t }) {
     ['Expected cash', formatMoney(t.expected_cash)],
     ['Declared', formatMoney(t.declared)],
     ['Remitted today', formatMoney(t.remitted)],
-    ['Outstanding, all days', formatMoney(t.outstanding)],
+    ['Outstanding, all days (counted cash included)', formatMoney(t.outstanding)],
     ['Variance', t.variance === null ? '--' : formatMoney(t.variance)],
   ];
   const off = t.variance !== null && Number(t.variance) !== 0;

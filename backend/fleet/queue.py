@@ -41,9 +41,9 @@ CLOSING_WINDOW_S = 300
 CLOSING_MIN_S = 60
 APPROACH_M = 50         # a reserved bus this much closer than its last fix refreshes its hold
 JOIN_BOX_DEG = 0.0095   # ~1 km: the largest stage radius, as a cheap bounding box
-# A bus joins only when it arrives: its previous fix was outside the radius or
-# older than this. A bus an operator removed, or one that already left, does not
-# rejoin just by standing there; one parked overnight joins with its first fix.
+# A bus joins when it arrives: its previous fix was outside the radius or older
+# than this. A bus with no live entry that stands inside also joins, unless an
+# operator removed it or it already left (see _just_left_or_removed).
 ARRIVAL_GAP_S = 600
 SHIFT_MAX = timedelta(hours=16)
 
@@ -523,6 +523,14 @@ def _arrived(stage, prev, fix_at):
     return _metres(float(p_lat), float(p_lng), float(stage.latitude), float(stage.longitude)) > stage.radius_m
 
 
+def _just_left_or_removed(bus_id):
+    """The bus's last queue entry ended by departing or by an operator's removal: standing there
+    does not rejoin it. Any other end (alarm lapse, cash gate, lost signal) lets the next fix join."""
+    last = StageQueueEntry.objects.filter(bus_id=bus_id).order_by('-id').first()
+    return last is not None and (last.state == 'departed' or (
+        last.state == 'lapsed' and last.events.filter(kind='override_remove').exists()))
+
+
 def _arrive(settings, driver, lat, lng, prev, fix_at, now):
     nearby = PickupStage.objects.filter(
         route__company_id=driver.company_id, is_active=True,
@@ -539,12 +547,14 @@ def _arrive(settings, driver, lat, lng, prev, fix_at, now):
     if main is None:
         open_shift(driver.bus_id, driver.pk, now)
         return
-    if not _arrived(main, prev, fix_at):
+    arrived = _arrived(main, prev, fix_at)
+    if not arrived and _just_left_or_removed(driver.bus_id):
         return
     blocked = cash.gate(settings, driver.bus_id)
     if blocked:
-        QueueEvent.objects.create(stage=main, bus_id=driver.bus_id, kind='blocked_cash',
-                                  reason=f'KES {blocked["outstanding"]} unremitted, limit KES {blocked["limit"]}')
+        if arrived:  # one event per arrival, not one per fix of a bus standing there
+            QueueEvent.objects.create(stage=main, bus_id=driver.bus_id, kind='blocked_cash',
+                                      reason=f'KES {blocked["outstanding"]} unremitted, limit KES {blocked["limit"]}')
         return
     dist = _metres(lat, lng, float(main.latitude), float(main.longitude))
     try:
