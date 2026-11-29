@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { apiRequest } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import PasswordInput from '../../components/PasswordInput';
 import PasswordChecklist, { passwordIsStrong } from '../../components/PasswordChecklist';
@@ -15,15 +16,21 @@ import AuthTopBar from './AuthTopBar';
 // One name part: letters (incl. accented), apostrophes, hyphens; 2+ characters.
 const NAME_PATTERN = " *[A-Za-z\\u00C0-\\u024F'’\\-]{2,} *";
 // Server error keys, in form order. The server reports the two name inputs as one `name`.
-const FIELDS = ['name', 'phone_number', 'location', 'password'];
+const FIELDS = ['name', 'phone_number', 'location', 'password', 'code'];
+const RESEND_SECONDS = 30;
 const FOCUS_ID = { name: 'first_name' };
 
 export default function Signup() {
   const { signup } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({
-    first_name: '', last_name: '', phone_number: '', password: '', location: '', accept_terms: false,
+    first_name: '', last_name: '', phone_number: '', password: '', location: '', accept_terms: false, code: '',
   });
+  // The server asks for an SMS code when this number needs proving (a walk-in booking, or every signup).
+  const [codeStep, setCodeStep] = useState(false);
+  const [codeNote, setCodeNote] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState(''); const [loading, setLoading] = useState(false);
   const [pwTouched, setPwTouched] = useState(false);
   const [invalid, setInvalid] = useState(null);
@@ -40,6 +47,28 @@ export default function Signup() {
   });
 
   useEffect(() => { document.title = 'Create account | CONNECT'; }, []);
+  useEffect(() => { if (codeStep) document.getElementById('signup-code')?.focus(); }, [codeStep]);
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const timer = setTimeout(() => setCooldown((n) => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  const sendCode = async () => {
+    if (sending || cooldown > 0) return;
+    if (errPhone) { setError(errPhone); setInvalid('phone_number'); document.getElementById('signup-phone_number')?.focus(); return; }
+    setError(''); setInvalid(null); setSending(true);
+    try {
+      await apiRequest('/users/signup/code/', { method: 'POST', body: { phone_number: form.phone_number }, silent: true });
+      setCodeNote(`We texted a 6-digit code to ${form.phone_number.trim()}. It works for 10 minutes.`);
+      setCooldown(RESEND_SECONDS);
+      document.getElementById('signup-code')?.focus();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSending(false);
+    }
+  };
 
   const submit = async (e) => {
     e.preventDefault(); if (loading) return; setError(''); setInvalid(null);
@@ -54,10 +83,15 @@ export default function Signup() {
     setLoading(true);
     try {
       const { first_name, last_name, ...rest } = form;
-      const user = await signup({ ...rest, name: `${first_name.trim()} ${last_name.trim()}` });
+      const user = await signup({ ...rest, code: codeStep ? form.code.trim() : undefined, name: `${first_name.trim()} ${last_name.trim()}` });
       navigate(dashboardPath(user), { replace: true });
     } catch (err) {
       setError(err.message);
+      if (err.data?.code_required) {
+        setCodeStep(true);
+        setInvalid('code');
+        return;
+      }
       const field = firstInvalidField(err.data, FIELDS);
       const key = FOCUS_ID[field] || field;
       setInvalid(key);
@@ -91,6 +125,18 @@ export default function Signup() {
         aria-invalid={invalid === 'phone_number' || Boolean(form.phone_number.trim() && errPhone) || undefined} /></label>
       <FieldNote id="su-phone" value={form.phone_number} error={errPhone}
         hint={`You sign in with it and pay with M-PESA on it. ${PHONE_HINT}`} />
+      {codeStep && <div className="code-step">
+        <label>Confirmation code
+          <input {...fieldProps('code', 'su-code')} className="input" inputMode="numeric" autoComplete="one-time-code"
+            maxLength={6} pattern="[0-9]{6}" title="The 6 digits from the text message" value={form.code}
+            onChange={(e) => setForm((v) => ({ ...v, code: e.target.value.replace(/\D/g, '') }))}
+            aria-invalid={invalid === 'code' || undefined} required />
+        </label>
+        <FieldNote id="su-code" hint={codeNote || 'This number already has bookings, or we need to confirm it is yours. Tap Send code and enter the 6 digits we text you.'} />
+        <button type="button" className="btn btn-ghost" onClick={sendCode} disabled={sending || cooldown > 0}>
+          {sending ? 'Sending…' : cooldown > 0 ? `Send again in ${cooldown}s` : codeNote ? 'Send code again' : 'Send code'}
+        </button>
+      </div>}
       <label><span>Usual location <span className="label-optional">(optional)</span></span><input {...fieldProps('location', 'su-loc')} className="input" value={form.location} onChange={update('location')}
         placeholder="e.g. CBD" maxLength={100}
         aria-invalid={invalid === 'location' || Boolean(form.location.trim() && errLocation) || undefined} /></label>
