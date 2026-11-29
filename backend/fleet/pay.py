@@ -360,6 +360,16 @@ def validate_c2b(body):
     return _stk_payment_for(ref, '', amount) is not None or len(_buses_for(ref)) == 1
 
 
+# The documented C2B fields we keep (MSISDN is left out: it is masked and personal). Anything
+# else, or a NUL byte Postgres cannot store, must never stop a real payment being recorded.
+C2B_FIELDS = ('TransactionType', 'TransID', 'TransTime', 'TransAmount', 'BusinessShortCode', 'BillRefNumber',
+              'InvoiceNumber', 'OrgAccountBalance', 'ThirdPartyTransID', 'FirstName', 'MiddleName', 'LastName')
+
+
+def _clean(value):
+    return str(value if value is not None else '').replace('\x00', '').strip()
+
+
 def store_c2b(body):
     """Keep a Paybill payment as it came: (receipt, trans_id, amount, bill_ref), or None for a body with no
     usable TransID/amount. Nothing is booked."""
@@ -368,9 +378,10 @@ def store_c2b(body):
     if not cash.MPESA_RE.fullmatch(trans_id) or amount is None:
         log.error('C2B confirmation without a usable TransID or amount')
         return None
-    bill_ref = str(body.get('BillRefNumber') or '').strip()[:40]
+    bill_ref = _clean(body.get('BillRefNumber'))[:40]
+    raw = {k: _clean(body.get(k))[:200] for k in C2B_FIELDS if k in body}
     receipt, _ = C2BReceipt.objects.get_or_create(trans_id=trans_id, defaults={
-        'amount': amount, 'bill_ref': bill_ref, 'raw': {k: v for k, v in body.items() if k != 'MSISDN'}})
+        'amount': amount, 'bill_ref': bill_ref, 'raw': raw})
     return receipt, trans_id, amount, bill_ref
 
 
@@ -393,8 +404,14 @@ def _route_c2b(receipt, trans_id, amount, bill_ref, trusted_ip):
     stk = _stk_payment_for(bill_ref, trans_id, amount)
     if stk is not None and (stk.receipt == trans_id or not buses):
         # Our own STK pushes are reported here too. They are USSD fares, not conductor remittances.
-        # Money for a push we had given up on is credited now, or sent to a person.
-        if stk.status in ('failed', 'expired'):
+        # Money for a push we had given up on is credited now, but only on a confirmation from
+        # Safaricom's own addresses; from anywhere else a person checks the statement first.
+        late = stk.status in ('failed', 'expired')
+        if late and not trusted_ip:
+            receipt.status = 'conflict'
+            receipt.save(update_fields=['status'])
+            return receipt
+        if late:
             _credit_late(stk.pk, trans_id)
         C2BReceipt.objects.filter(pk=receipt.pk).update(status='stk')
         receipt.status = 'stk'

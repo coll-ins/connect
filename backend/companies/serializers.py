@@ -139,8 +139,9 @@ class RouteSerializer(serializers.ModelSerializer):
         return place(value, 'the end point', example='e.g. Rongai')
 
     def validate_price(self, value):
-        if value <= 0:
-            raise serializers.ValidationError('Price must be greater than zero.')
+        if value < 10:
+            # Below KES 10 half a fare is under Paystack's KES 5 refund minimum.
+            raise serializers.ValidationError('Price must be at least KES 10.')
         if value > ROUTE_PRICE_MAX:
             raise serializers.ValidationError(f'Price cannot be more than {ROUTE_PRICE_MAX}.')
         return value

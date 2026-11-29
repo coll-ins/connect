@@ -28,8 +28,11 @@ def new_reference(prefix, object_id):
 
 def to_kes(subunits):
     try:
-        return (Decimal(int(subunits)) / Decimal(100)).quantize(Decimal('0.01'))
-    except (TypeError, ValueError):
+        value = int(subunits)
+        if abs(value) >= 10 ** 10:   # past any real KES charge and the amount columns; unreadable
+            raise ValueError
+        return (Decimal(value) / Decimal(100)).quantize(Decimal('0.01'))
+    except (TypeError, ValueError, OverflowError):
         raise GatewayError('Invalid amount from payment gateway.', 409)
 
 

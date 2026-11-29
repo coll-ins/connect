@@ -94,6 +94,10 @@ class ForgedStkTests(PayWorld, TestCase):
 # ------------------------------------------------------------------ lost money: paid at Safaricom, never credited
 
 class LostPaymentTests(PayWorld, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(override_settings(DARAJA_CALLBACK_IPS=['196.201.214.0/24']))
+
     def test_http_5xx_from_the_query_for_ten_minutes_must_not_expire_a_payment_that_may_be_paid(self):
         """Daraja answers HTTP 5xx while it is still processing or down. stk_query turns that into (None, '') and
         sweep() then EXPIRES the row at 10 minutes; a later ResultCode 0 can never be credited."""
