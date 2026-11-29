@@ -2,7 +2,6 @@
 All HTTP is mocked: nothing here touches the network."""
 import base64
 import json
-import logging
 from datetime import datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
 from unittest import mock
@@ -16,9 +15,9 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from buses.models import Bus
-from companies.models import Company, PickupStage, Route, Trip
-from fleet import cash, daraja, pay, ussd
-from fleet.models import (BusCashBalance, C2BReceipt, CashRemittance, RouteStopFare, StageQueueEntry,
+from companies.models import Company, PickupStage, Trip
+from fleet import cash, daraja, pay
+from fleet.models import (C2BReceipt, CashRemittance, RouteStopFare, StageQueueEntry,
                           UssdPayment)
 
 from .test_cash import CashWorld, app_queries, ledger_problems
