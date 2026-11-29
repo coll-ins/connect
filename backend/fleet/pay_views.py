@@ -1,0 +1,90 @@
+"""Endpoints Safaricom and Africa's Talking call. None of those calls is signed, so each URL carries
+a secret token and may be limited to the provider's addresses. With the flag off, or a wrong token or
+method, every one of them is a plain 404, so outsiders learn nothing."""
+import hmac
+import json
+import logging
+
+from django.conf import settings
+from django.http import Http404, HttpResponse, JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from rest_framework.throttling import BaseThrottle
+
+from . import pay, ussd
+
+log = logging.getLogger(__name__)
+MAX_BODY = 20_000
+ACCEPTED = {'ResultCode': 0, 'ResultDesc': 'Accepted'}
+
+
+def _client_ip(request):
+    # Honours X-Forwarded-For only as far as NUM_PROXIES says, like the API throttles.
+    return BaseThrottle().get_ident(request)
+
+
+def _gate(request, enabled, token, secret, networks=(), strict_ip=True):
+    """404 unless this is a POST to the right token with the feature on. Returns (client ip, in allowlist)."""
+    if request.method != 'POST' or not enabled or not secret or not hmac.compare_digest(token.encode(), secret.encode()):
+        raise Http404
+    ip = _client_ip(request)
+    listed = bool(networks) and pay.ip_in(ip, networks)
+    if strict_ip and networks and not listed:
+        raise Http404
+    return ip, listed
+
+
+def _json_body(request):
+    if len(request.body) > MAX_BODY:
+        return {}
+    try:
+        body = json.loads(request.body or b'{}')
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+@csrf_exempt
+def stk_callback(request, token):
+    _gate(request, settings.DARAJA_ENABLED, token, settings.DARAJA_CALLBACK_TOKEN, settings.DARAJA_CALLBACK_IPS)
+    try:
+        pay.on_stk_callback(_json_body(request))
+    except Exception:
+        # Still 200: a failure answer makes Safaricom retry and, in the end, block the URL.
+        # The cron backstop asks about every payment that is still pending.
+        log.exception('STK callback failed')
+    return JsonResponse(ACCEPTED)
+
+
+@csrf_exempt
+def c2b_validation(request, token):
+    _gate(request, settings.DARAJA_ENABLED, token, settings.DARAJA_CALLBACK_TOKEN, settings.DARAJA_CALLBACK_IPS,
+          strict_ip=False)
+    try:
+        ok = pay.validate_c2b(_json_body(request))
+    except Exception:
+        log.exception('C2B validation failed')
+        ok = True   # never turn a customer's money away because of our own error
+    if ok:
+        return JsonResponse({'ResultCode': '0', 'ResultDesc': 'Accepted'})
+    return JsonResponse({'ResultCode': 'C2B00012', 'ResultDesc': 'Invalid Account Number'})
+
+
+@csrf_exempt
+def c2b_confirmation(request, token):
+    # An address outside the list still gets stored (a real payment must not be lost when Safaricom
+    # changes address); it just is not confirmed automatically.
+    ip, listed = _gate(request, settings.DARAJA_ENABLED, token, settings.DARAJA_CALLBACK_TOKEN,
+                       settings.DARAJA_CALLBACK_IPS, strict_ip=False)
+    try:
+        pay.on_c2b_confirmation(_json_body(request), trusted_ip=listed)
+    except Exception:
+        log.exception('C2B confirmation failed')
+    return JsonResponse(ACCEPTED)
+
+
+@csrf_exempt
+def ussd_menu(request, token):
+    _gate(request, pay.ussd_on(), token, settings.USSD_CALLBACK_TOKEN, settings.AT_CALLBACK_IPS)
+    post = request.POST
+    reply = ussd.handle(post.get('text', ''), post.get('phoneNumber', ''), post.get('sessionId', ''))
+    return HttpResponse(reply, content_type='text/plain')

@@ -75,6 +75,19 @@ class CronJobRegistryTests(TestCase):
         cron = (Path(settings.BASE_DIR).parent / 'deploy' / 'connect.cron').read_text(encoding='utf-8')
         self.assertRegex(cron, r'(?m)^\*/5 .*run_cmd\.sh advance_stage_queues$')
 
+    def test_settle_ussd_job_is_scheduled_every_two_minutes_and_on_every_dispatch(self):
+        from pathlib import Path
+        from django.conf import settings
+        from connect.cron import JOBS
+        self.assertEqual(JOBS['settle-ussd'], ('settle_ussd_payments', []))
+        text = (Path(settings.BASE_DIR).parent / '.github' / 'workflows' / 'scheduled-jobs.yml').read_text(encoding='utf-8')
+        branches = [line for line in text.splitlines() if line.strip().startswith(("'')", '*)'))]
+        self.assertEqual(len(branches), 2)
+        for line in branches:
+            self.assertIn('settle-ussd', line)
+        cron = (Path(settings.BASE_DIR).parent / 'deploy' / 'connect.cron').read_text(encoding='utf-8')
+        self.assertRegex(cron, r'(?m)^\*/2 .*run_cmd\.sh settle_ussd_payments$')
+
     def test_every_job_is_a_real_command_and_is_scheduled(self):
         from pathlib import Path
         from django.core.management import get_commands
