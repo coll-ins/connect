@@ -22,6 +22,7 @@ JOBS = {
     'generate-trips': ('generate_scheduled_trips', []),
     'weekly-operations-reports': ('send_weekly_operations_reports', []),
     'wallet-sweeps': ('wallet_sweeps', []),
+    'advance-queues': ('advance_stage_queues', []),
 }
 LOCK_TTL = 600  # seconds; a crashed run frees itself after this
 

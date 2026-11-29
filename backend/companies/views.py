@@ -17,7 +17,7 @@ from users.permissions import (
 )
 from wallets.models import Wallet
 from .fleet import driver_bus, lock_bus
-from .models import Company, Route, Trip, PickupStage
+from .models import Company, Route, Trip, PickupStage, default_main_stage
 from .serializers import CompanySerializer, RouteSerializer, TripSerializer, PickupStageSerializer
 from users.identity import is_driver_account_for
 from connect.ids import parse_id
@@ -1063,6 +1063,9 @@ def create_pickup_stage(request, route_id):
             route.pickup_stages.filter(order__gte=new_order).update(order=F('order') + 1)
         extra = {'order': new_order} if new_order is not None else {}
         stage = serializer.save(route=route, source='manual', **extra)
+        if 'stage_type' not in request.data:  # an explicit main/stop from the manager stands
+            default_main_stage(route.id)
+    stage.refresh_from_db()
 
     return Response(
         PickupStageSerializer(stage).data,
@@ -1097,7 +1100,9 @@ def manage_pickup_stage(request, stage_id):
         from django.db.models import ProtectedError
         try:
             with transaction.atomic():
+                route_id = stage.route_id
                 stage.delete()
+                default_main_stage(route_id)
         except ProtectedError:
             return Response(
                 {'error': 'This stage is used by parcels and cannot be deleted. '
@@ -1130,6 +1135,9 @@ def manage_pickup_stage(request, stage_id):
         )
 
     stage = serializer.save()
+    if 'is_active' in serializer.validated_data:
+        # Deactivating the main stage hands the role to the next active stage.
+        default_main_stage(stage.route_id)
 
     return Response(
         PickupStageSerializer(stage).data,
@@ -1197,6 +1205,7 @@ def deactivate_pickup_stage(request, stage_id):
 
     stage.is_active = False
     stage.save(update_fields=['is_active'])
+    default_main_stage(stage.route_id)
 
     return Response(
         {

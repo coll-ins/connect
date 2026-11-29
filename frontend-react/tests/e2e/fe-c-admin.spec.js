@@ -34,7 +34,7 @@ async function openAdmin(page, path, overrides = {}) {
 const MODALS = [
   { path: '/platform-admin/companies', open: /Add Company/i, title: /Add company/i, fields: 4 },
   { path: '/platform-admin/routes', open: /Add Route/i, title: /Add route/i, fields: 5 },
-  { path: '/platform-admin/drivers', open: /Add Driver/i, title: /Add driver/i, fields: 4 },
+  { path: '/platform-admin/drivers', open: /Add Conductor/i, title: /Add conductor/i, fields: 4 },
   { path: '/platform-admin/trips', open: /Create Trip/i, title: /Create trip/i, fields: 5 },
   { path: '/platform-admin/operators', open: /Add Company Staff/i, title: /Add company staff/i, fields: 7 },
 ];

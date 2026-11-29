@@ -1,0 +1,18 @@
+.cc { display: grid; gap: 24px; color: var(--text); }
+.cc h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+.cc-lead { margin: 0 0 12px; max-width: 65ch; color: var(--text-2); }
+.cc-owe { display: grid; gap: 4px; padding: 16px 20px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+.cc-owe span { color: var(--text-2); font-size: 14px; }
+.cc-owe strong { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cc-owe p { margin: 0; color: var(--danger-text); font-weight: 600; }
+.cc-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 12px; }
+.cc-trip { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+.cc-trip > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; }
+.cc-trip > div span { color: var(--text-2); }
+.cc-counted { margin: 0; color: var(--text-2); font-size: 14px; }
+.cc-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.cc-field { display: grid; gap: 4px; flex: 1 1 140px; }
+.cc-field > span { font-size: 14px; font-weight: 600; color: var(--text-2); }
+.cc .btn { min-height: 44px; }
+.cc-error { margin: 0; color: var(--danger-text); font-weight: 600; }
+@media (max-width: 480px) { .cc-form .btn { width: 100%; } }

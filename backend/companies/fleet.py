@@ -5,7 +5,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 
 from bookings.seats import VEHICLES
-from buses.models import Bus
+from buses.models import Bus, fleet_key  # noqa: F401  (fleet_key: the one normalizer, re-exported)
 
 ACTIVE_TRIP = ('scheduled', 'boarding', 'departed')
 
@@ -50,8 +50,16 @@ def driver_bus(driver, vehicle_type):
     compact = ''.join(ch for ch in number.upper() if ch.isalnum())  # 'KBE-465S' is a plate
     plate = (f'{compact[:3]} {compact[3:]}'
              if re.fullmatch(r'(K[A-Z]{2}|EV[A-Z])\d{3}[A-Z]', compact) else None)
-    match = Q(bus_number__iexact=number) if number else Q(pk__in=[])
-    if plate:
+    key = fleet_key(number)
+    # The linked bus first; else the fleet number (fleet_key, or iexact for old
+    # rows that have no key).
+    if driver.bus_id:
+        match = Q(pk=driver.bus_id)
+    else:
+        match = Q(bus_number__iexact=number) if number else Q(pk__in=[])
+        if key:
+            match |= Q(fleet_key=key)
+    if plate and not driver.bus_id:
         match |= Q(registration_number=plate)
     bus = Bus.objects.select_for_update().filter(match, company=driver.company_id).first()
     if bus:

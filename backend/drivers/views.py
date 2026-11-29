@@ -240,10 +240,8 @@ def driver_list(request):
             status=status.HTTP_403_FORBIDDEN,
         )
 
-    # The company was decided above; the manager UI does not send it.
-    data = request.data.copy()
-    data['company'] = company.id
-    serializer = DriverSerializer(data=data)
+    # The company was decided above; a submitted company is read-only and ignored.
+    serializer = DriverSerializer(data=request.data, context={'company_id': company.id})
 
     if not serializer.is_valid():
         return Response(
@@ -307,15 +305,28 @@ def driver_list(request):
         suffix += 1
         username = f"{username_base}_{suffix}"
 
-    with transaction.atomic():
-        driver = serializer.save(company=company)
+    try:
+        with transaction.atomic():
+            driver = serializer.save(company=company)
 
-        CustomUser.objects.create_user(
-            username=username,
-            phone_number=phone_number,
-            password=password,
-            role='driver',
-            company=company,
+            CustomUser.objects.create_user(
+                username=username,
+                phone_number=phone_number,
+                password=password,
+                role='driver',
+                company=company,
+            )
+    except IntegrityError:
+        # Another request took the bus or the phone number after validation.
+        bus = serializer.validated_data.get('bus')
+        if bus and Driver.objects.filter(bus=bus).exists():
+            return Response(
+                {'error': f'Fleet number {bus.bus_number} already belongs to another conductor.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(
+            {'error': 'That phone number is already in use.'},
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
     return Response(
@@ -479,6 +490,12 @@ def driver_detail(request, driver_id):
 
             serializer.save(**save_kwargs)
     except IntegrityError:
+        bus = serializer.validated_data.get('bus')
+        if bus and Driver.objects.filter(bus=bus).exclude(pk=driver.pk).exists():
+            return Response(
+                {'error': f'Fleet number {bus.bus_number} already belongs to another conductor.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return Response(
             {'error': 'That phone number is already in use.'},
             status=status.HTTP_400_BAD_REQUEST,
@@ -554,8 +571,9 @@ def _read_fix_quality(data):
 
 
 def record_driver_fix(driver, latitude, longitude, simulated=False, fixed_at=None):
-    """Save a driver position and run the auto-depart hook."""
+    """Save a driver position and run the auto-depart and stage-queue hooks."""
     prev = (driver.latitude, driver.longitude)
+    prev_at = driver.location_updated_at
     driver.latitude = latitude
     driver.longitude = longitude
     driver.location_updated_at = fixed_at or timezone.now()
@@ -569,6 +587,10 @@ def record_driver_fix(driver, latitude, longitude, simulated=False, fixed_at=Non
     try:
         from bookings.departure import auto_depart_on_movement
         auto_depart_on_movement(driver, prev[0], prev[1], latitude, longitude)
+        # A simulation must never move a real stage queue.
+        if not simulated:
+            from fleet.queue import on_fix
+            on_fix(driver, latitude, longitude, (*prev, prev_at))
     except Exception:
         import logging
         logging.getLogger(__name__).exception('auto-depart hook failed')
@@ -578,6 +600,8 @@ def record_driver_fix(driver, latitude, longitude, simulated=False, fixed_at=Non
 MAX_FIX_ACCURACY_M = 50
 # No matatu covers ground faster than this between two fixes.
 MAX_FIX_SPEED_KMH = 140
+# Implied speed is checked against the last fix up to this old; a bus can be far away after a gap.
+MAX_SPEED_CHECK_GAP_S = 30 * 60
 
 
 def _imprecise_fix(driver, latitude, longitude, accuracy, fixed_at=None):
@@ -589,7 +613,7 @@ def _imprecise_fix(driver, latitude, longitude, accuracy, fixed_at=None):
         accuracy = float(accuracy)
     except (TypeError, ValueError):
         return 'no_accuracy'
-    if not 0 <= accuracy <= MAX_FIX_ACCURACY_M:
+    if not 0 < accuracy <= MAX_FIX_ACCURACY_M:
         return 'low_accuracy'
     now = timezone.now()
     if fixed_at is not None and now - fixed_at > timedelta(seconds=settings.GPS_FIX_MAX_AGE_SECONDS):
@@ -603,8 +627,8 @@ def _imprecise_fix(driver, latitude, longitude, accuracy, fixed_at=None):
     if driver.latitude is None or driver.location_updated_at is None:
         return None
     seconds = ((fixed_at or now) - driver.location_updated_at).total_seconds()
-    if seconds <= 0 or seconds > 120:
-        return None  # an old last fix says nothing about speed
+    if seconds <= 0 or seconds > MAX_SPEED_CHECK_GAP_S:
+        return None  # an older last fix says nothing about speed
     from bookings.departure import _metres
     metres = _metres(float(driver.latitude), float(driver.longitude), latitude, longitude)
     if metres > 100 and metres / seconds * 3.6 > MAX_FIX_SPEED_KMH:
@@ -624,8 +648,9 @@ def driver_location(request, driver_id):
         Driver can update their own location.
         Company Manager may update a company driver's location.
     """
+    # fleet_settings is joined so the stage-queue hook costs no query when it is off.
     driver = get_object_or_404(
-        Driver.objects.select_related('company'),
+        Driver.objects.select_related('company', 'company__fleet_settings'),
         id=driver_id,
     )
 

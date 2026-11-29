@@ -12,3 +12,6 @@
     font-size: 18px;
   }
 }
+
+/* Stage queue pages (board, queue setup) share the page edge of the other manager pages. */
+.manager-queue-page { display: grid; gap: 32px; padding: 24px; }

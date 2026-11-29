@@ -28,6 +28,7 @@ import { formatMoney } from '../../utils/money';
 import BookingCutoffSetting from './BookingCutoffSetting';
 import { asList, findCompany, normalizeOperatorRoutes, staffOfCompany } from './companyData';
 import { humanLabel } from '../../utils/labels';
+import { DRIVER_LABEL, DRIVERS_LABEL } from '../../utils/roleLabels';
 
 const EMPTY_COPY = {
   routes: ['No routes yet', 'Create a route to start selling seats on it.'],
@@ -66,8 +67,8 @@ const sectionConfig = {
     icon: CalendarDays,
   },
   drivers: {
-    title: 'Drivers',
-    description: 'Manage the drivers and vehicles belonging to your company.',
+    title: DRIVERS_LABEL,
+    description: `Manage the ${DRIVERS_LABEL.toLowerCase()} and vehicles belonging to your company.`,
     icon: Users,
   },
   operators: {
@@ -734,7 +735,7 @@ export default function CompanyManagerSection({ section }) {
           <Plus size={18} />
           {section === 'routes' && 'Create Route'}
           {section === 'trips' && 'Create Trip'}
-          {section === 'drivers' && 'Add Driver'}
+          {section === 'drivers' && `Add ${DRIVER_LABEL}`}
           {section === 'operators' && 'Add Operator'}
         </button>
       )}
@@ -1369,7 +1370,7 @@ export default function CompanyManagerSection({ section }) {
             </Select>
 
             <Select
-              label="Driver"
+              label={DRIVER_LABEL}
               value={tripForm.driver_id}
               onChange={(e) =>
                 setTripForm({
@@ -1428,7 +1429,7 @@ export default function CompanyManagerSection({ section }) {
       {modal === 'driver' && (
         <FormModal
           error={error}
-          title={editing ? 'Edit Driver' : 'Add Driver'}
+          title={editing ? `Edit ${DRIVER_LABEL}` : `Add ${DRIVER_LABEL}`}
           onClose={closeModal}
         >
           <form onSubmit={saveDriver}>
@@ -1458,7 +1459,7 @@ export default function CompanyManagerSection({ section }) {
             </div>
 
             <Input
-              label="Driver name"
+              label={`${DRIVER_LABEL} name`}
               value={driverForm.name}
               onChange={(e) =>
                 setDriverForm({
@@ -1525,7 +1526,7 @@ export default function CompanyManagerSection({ section }) {
 
             <button className="company-primary-button" type="submit">
               <Save size={17} />
-              {editing ? 'Save Driver' : 'Add Driver'}
+              {editing ? `Save ${DRIVER_LABEL}` : `Add ${DRIVER_LABEL}`}
             </button>
           </form>
         </FormModal>

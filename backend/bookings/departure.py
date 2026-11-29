@@ -138,6 +138,8 @@ def _auto_depart(driver, prev_lat, prev_lng, new_lat, new_lng):
 
         trip.status = 'departed'
         trip.save(update_fields=['status'])
+        from fleet.queue import on_trip_departed
+        on_trip_departed(driver, trip)
 
         riders = list(_riders(trip).values_list('user_id', 'user__phone_number', 'booking_number'))
         route_name = trip.route.name
@@ -243,6 +245,8 @@ def _auto_complete(driver, lat, lng):
         settle_unboarded_no_shows(trip, claims=claims)
         trip.status = 'completed'
         trip.save(update_fields=['status'])
+        from fleet.queue import close_shift_for_trip
+        transaction.on_commit(lambda: close_shift_for_trip(trip))
         on_board = list(trip.bookings.filter(status='completed').values_list('user_id', flat=True))
         company = trip.route.company.name
 

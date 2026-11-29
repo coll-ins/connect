@@ -15,6 +15,7 @@ import useAsyncData from '../../hooks/useAsyncData';
 import { formatMoney } from '../../utils/money';
 import { useAuth } from '../../context/AuthContext';
 import { asList, findCompany } from './companyData';
+import { DRIVERS_LABEL } from '../../utils/roleLabels';
 
 const money = formatMoney;
 
@@ -145,7 +146,7 @@ export default function CompanyManagerOverview() {
 
                 <Stat
                   icon={Users}
-                  label="Drivers"
+                  label={DRIVERS_LABEL}
                   value={drivers.length}
                   detail="Your company drivers"
                 />

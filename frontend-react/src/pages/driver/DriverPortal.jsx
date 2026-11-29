@@ -20,6 +20,9 @@ import Modal from "../../components/ui/Modal";
 import DriverJobs from "./DriverJobs";
 import "./DriverPortal.css";
 import SeatMap from "../../components/SeatMap";
+import { DRIVER_LABEL } from '../../utils/roleLabels';
+import QueueAlert from "./QueueAlert";
+import ConductorCash from "./ConductorCash";
 
 const SERVICE_TIME_ZONE = "Africa/Nairobi";
 
@@ -30,6 +33,7 @@ const nav = [
   ["/driver/location", "Live location", MapPin],
   ["/driver/boarding", "Pickup manifest", CheckCircle2],
   ["/driver/jobs", "Parcels & hires", Package],
+  ["/driver/cash", "Cash", Banknote],
   ["/driver/profile", "Profile", User],
 ];
 
@@ -40,6 +44,7 @@ const PAGE_DESCRIPTIONS = {
   "Live location": "Share your position so passengers can see the bus coming.",
   "Pickup manifest": "Passengers still to collect on the current trip, in stage order.",
   "Parcels & hires": "Parcels to carry and whole-bus hires assigned to you.",
+  Cash: "Count seats, declare the cash you hold and remit it to your company.",
   Profile: "Your account and the company you drive for.",
 };
 
@@ -49,6 +54,7 @@ function pageTitle(path) {
   if (path.startsWith("/driver/location")) return "Live location";
   if (path.startsWith("/driver/boarding")) return "Pickup manifest";
   if (path.startsWith("/driver/jobs")) return "Parcels & hires";
+  if (path.startsWith("/driver/cash")) return "Cash";
   if (path.startsWith("/driver/profile")) return "Profile";
   return "Overview";
 }
@@ -389,19 +395,19 @@ export default function DriverPortal() {
 
           <div>
             <strong>CONNECT</strong>
-            <span>Driver Operations</span>
+            <span>{DRIVER_LABEL} Operations</span>
           </div>
         </div>
 
         <div className="driver-company-card">
           <span>Company</span>
           <strong>{companyName}</strong>
-          <small>Driver workspace</small>
+          <small>{DRIVER_LABEL} workspace</small>
         </div>
 
         <nav
           className="driver-nav"
-          aria-label="Driver navigation"
+          aria-label={`${DRIVER_LABEL} navigation`}
         >
           <span className="driver-nav-label">
             Workspace
@@ -440,7 +446,7 @@ export default function DriverPortal() {
 
             <div>
               <strong>{driverName}</strong>
-              <span>Driver</span>
+              <span>{DRIVER_LABEL}</span>
             </div>
           </div>
 
@@ -482,7 +488,7 @@ export default function DriverPortal() {
           </button>
 
           <div className="driver-topbar-title">
-            <span>Driver operations</span>
+            <span>{DRIVER_LABEL} operations</span>
             <strong>{title}</strong>
           </div>
 
@@ -500,7 +506,7 @@ export default function DriverPortal() {
 
               <div>
                 <strong>{driverName}</strong>
-                <span>Driver</span>
+                <span>{DRIVER_LABEL}</span>
               </div>
             </div>
 
@@ -513,7 +519,7 @@ export default function DriverPortal() {
           <div className="driver-page-heading">
             <div>
               <span className="driver-eyebrow">
-                Driver operations
+                {DRIVER_LABEL} operations
               </span>
 
               <h1>{title}</h1>
@@ -521,6 +527,8 @@ export default function DriverPortal() {
               <p>{PAGE_DESCRIPTIONS[title]}</p>
             </div>
           </div>
+
+          {driver && <QueueAlert driverId={driver.id} />}
 
           {flash && (
             <div role={flash.ok ? "status" : "alert"} style={{margin:"0 0 12px",padding:"12px 14px",borderRadius:12,fontWeight:700,color:flash.ok ? "var(--primary-ink)" : "#fff",background:flash.ok ? "var(--success)" : "var(--danger-fill)",display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
@@ -660,7 +668,7 @@ export default function DriverPortal() {
                   </div>
 
                   <div className="driver-stat-copy">
-                    <span>Driver Status</span>
+                    <span>{DRIVER_LABEL} Status</span>
                     <strong className="driver-status-active">
                       Active
                     </strong>
@@ -675,7 +683,7 @@ export default function DriverPortal() {
                 <div className="driver-panel-heading">
                   <div>
                     <span className="driver-eyebrow">
-                      Driver profile
+                      {DRIVER_LABEL} profile
                     </span>
 
                     <h2>Your details</h2>
@@ -981,6 +989,8 @@ export default function DriverPortal() {
           )}
 
           {/* PROFILE */}
+          {active === "/driver/cash" && <ConductorCash />}
+
           {active === "/driver/profile" && (
             <section className="driver-panel">
 

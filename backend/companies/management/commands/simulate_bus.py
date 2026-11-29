@@ -17,6 +17,7 @@ from django.contrib.auth import (
 )
 from django.core.management.base import BaseCommand, CommandError
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from companies.geo import haversine_m, orient_path, parse_geometry, point_along
@@ -26,6 +27,12 @@ from users.phone import phone_variants
 
 def path_length_m(path):
     return sum(haversine_m(a, b) for a, b in zip(path, path[1:]))
+
+
+def fix_payload(lat, lng):
+    # The GPS endpoint ignores a fix without accuracy; a phone outdoors reports a few metres.
+    return {'latitude': lat, 'longitude': lng, 'accuracy': round(random.uniform(4, 15), 1),
+            'fix_at': timezone.now().isoformat()}
 
 
 def mask(phone):
@@ -96,7 +103,7 @@ class Command(BaseCommand):
             client.force_authenticate(user=user)
 
             def send(lat, lng):
-                resp = client.post(url_path, {'latitude': lat, 'longitude': lng}, format='json')
+                resp = client.post(url_path, fix_payload(lat, lng), format='json')
                 return resp.status_code, resp.get('Retry-After')
             mode = 'in-process (live-map pushes will NOT reach the running server)'
         else:
@@ -123,7 +130,7 @@ class Command(BaseCommand):
                        'Referer': 'http://localhost:5173/'}
 
             def send(lat, lng):
-                resp = http.post(f'{base}{url_path}', json={'latitude': lat, 'longitude': lng},
+                resp = http.post(f'{base}{url_path}', json=fix_payload(lat, lng),
                                  headers=headers, timeout=15)
                 return resp.status_code, resp.headers.get('Retry-After')
             mode = f'HTTP to {base} (pushes happen inside the running server)'

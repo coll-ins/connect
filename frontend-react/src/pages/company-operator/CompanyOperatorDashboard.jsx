@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ListOrdered,
   AlertCircle,
   Bell,
   Bus,
@@ -20,6 +21,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../../api';
 import AsyncPanel from '../../components/ui/AsyncPanel';
 import SeatSummary from './SeatSummary';
+import StageBoard from './StageBoard';
 import { walkInDesk } from '../../utils/seatSummary';
 import Modal from '../../components/ui/Modal';
 import useAsyncData from '../../hooks/useAsyncData';
@@ -33,6 +35,7 @@ import SeatMap from '../../components/SeatMap';
 import { TripBusPicker, useCompanyBuses } from '../../components/Fleet';
 import FieldNote from '../../components/FieldNote';
 import { checkPhone, PHONE_HINT } from '../../utils/inputRules';
+import { DRIVER_LABEL, DRIVERS_LABEL } from '../../utils/roleLabels';
 
 const sectionByPath = {
   '/company-operator': 'overview',
@@ -43,6 +46,7 @@ const sectionByPath = {
   '/company-operator/drivers': 'drivers',
   '/company-operator/capacity': 'capacity',
   '/company-operator/operations': 'operations',
+  '/company-operator/queue': 'queue',
   // The sidebar's Boarding link: walk-in Book & board lives on the capacity desk.
   '/company-operator/boarding': 'capacity',
 };
@@ -54,6 +58,7 @@ const pathBySection = {
   drivers: '/company-operator/drivers',
   capacity: '/company-operator/capacity',
   operations: '/company-operator/operations',
+  queue: '/company-operator/queue',
 };
 
 const formatDate = (value) => {
@@ -154,9 +159,10 @@ const navigation = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'bookings', label: 'Bookings', icon: Bell },
   { id: 'departures', label: 'Departures', icon: CalendarDays },
-  { id: 'drivers', label: 'Drivers', icon: Users },
+  { id: 'drivers', label: DRIVERS_LABEL, icon: Users },
   { id: 'capacity', label: 'Capacity', icon: Bus },
   { id: 'operations', label: 'Operations', icon: Activity },
+  { id: 'queue', label: 'Stage queue', icon: ListOrdered },
 ];
 
 function OperatorShell({
@@ -428,7 +434,7 @@ function BookingRow({
       </div>
 
       <div className="operator-booking-driver">
-        <span>Driver</span>
+        <span>{DRIVER_LABEL}</span>
         <strong>{driver || 'Not assigned'}</strong>
       </div>
 
@@ -521,7 +527,7 @@ function TripCard({ trip, onStatusChange, updating }) {
         </div>
 
         <div>
-          <span>Driver</span>
+          <span>{DRIVER_LABEL}</span>
           <strong>{trip.driver_name || 'Not assigned'}</strong>
         </div>
 
@@ -1502,9 +1508,9 @@ export default function CompanyOperatorDashboard() {
       <section className="operator-page-heading">
         <div>
           <span className="operator-eyebrow">
-            Driver desk
+            {DRIVER_LABEL} desk
           </span>
-          <h1>Drivers</h1>
+          <h1>{DRIVERS_LABEL}</h1>
           <p>
             View company drivers and their current booking
             workload.
@@ -1546,7 +1552,7 @@ export default function CompanyOperatorDashboard() {
                 </div>
 
                 <div className="operator-driver-info">
-                  <span>Driver</span>
+                  <span>{DRIVER_LABEL}</span>
                   <h3>{driverName}</h3>
 
                   {driver.bus_number && (
@@ -1899,6 +1905,9 @@ export default function CompanyOperatorDashboard() {
       case 'operations':
         return renderOperations();
 
+      case 'queue':
+        return <StageBoard />;
+
       case 'overview':
       default:
         return renderOverview();
@@ -1950,10 +1959,10 @@ export default function CompanyOperatorDashboard() {
             <div className="operator-modal-header">
               <div>
                 <span className="operator-eyebrow">
-                  Driver assignment
+                  {DRIVER_LABEL} assignment
                 </span>
                 <h2 id="operator-assignment-title">
-                  Assign existing driver
+                  Assign existing {DRIVER_LABEL.toLowerCase()}
                 </h2>
               </div>
             </div>

@@ -42,7 +42,7 @@ test.describe('company operator', () => {
     const opener = page.getByRole('button', { name: 'Assign', exact: true }).first();
     await opener.click();
 
-    const dialog = page.getByRole('dialog', { name: 'Assign existing driver' });
+    const dialog = page.getByRole('dialog', { name: 'Assign existing conductor' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
     await page.keyboard.press('Escape');

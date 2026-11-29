@@ -42,3 +42,7 @@
 .rp2-off { color: var(--text-2); }
 .rp2-off.far { color: var(--warn); font-weight: 700; }
 .rp2-block { margin: 10px 0 0; color: var(--warn); font-size: 13px; }
+
+.rp-stage { flex-wrap: wrap; }
+.rp-radius { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 14px; }
+.rp-radius .input { width: 88px; min-height: 44px; padding: 8px 10px; }

@@ -1,3 +1,5 @@
+import { DRIVER_LABEL } from './roleLabels.js';
+
 // Raw API codes (no_show, company_auditor) must never reach a screen.
 const SPECIAL = {
   no_show: 'No-show',
@@ -5,6 +7,7 @@ const SPECIAL = {
   company_manager: 'Company manager',
   company_auditor: 'Company auditor',
   company_operator: 'Company operator',
+  driver: DRIVER_LABEL,
 };
 
 export function humanLabel(value) {

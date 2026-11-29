@@ -12,7 +12,7 @@ const ROUTES = {
   ],
   driver: [
     '/driver', '/driver/trips', '/driver/passengers', '/driver/location',
-    '/driver/boarding', '/driver/jobs', '/driver/profile',
+    '/driver/boarding', '/driver/jobs', '/driver/cash', '/driver/profile',
   ],
   company_manager: [
     '/company-manager', '/company-manager/companies', '/company-manager/routes',
@@ -20,7 +20,7 @@ const ROUTES = {
     '/company-manager/drivers', '/company-manager/operators', '/company-manager/bookings',
     '/company-manager/capacity', '/company-manager/pricing', '/company-manager/revenue',
     '/company-manager/settings', '/company-manager/parcels', '/company-manager/route-planner',
-    '/company-manager/charters',
+    '/company-manager/charters', '/company-manager/fleet-desk',
   ],
   company_auditor: [
     '/company-auditor', '/company-auditor/audit', '/company-auditor/bookings',

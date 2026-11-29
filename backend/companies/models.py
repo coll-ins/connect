@@ -1,6 +1,6 @@
 from django.conf import settings
 from django.core.validators import MaxValueValidator
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
 from users.models import CustomUser
 
@@ -122,15 +122,47 @@ class PickupStage(models.Model):
         null=True,
         blank=True,
     )
+    # 'main' is the stage where buses queue and load (one per route to start).
+    stage_type = models.CharField(
+        max_length=10,
+        choices=[('main', 'Main stage'), ('stop', 'Stop')],
+        default='stop',
+    )
+    # How close (metres) a bus must be to count as at this stage.
+    radius_m = models.PositiveIntegerField(default=150)
 
     class Meta:
         ordering = ['order', 'id']
         indexes = [
             models.Index(fields=['route', 'is_active']),
         ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(radius_m__gte=20, radius_m__lte=1000),
+                name='pickupstage_radius_20_1000',
+            ),
+        ]
 
     def __str__(self):
         return f"{self.route.name} - {self.name}"
+
+
+def default_main_stage(route_id):
+    """A route with active stages and no main stage gets one: its first active
+    stage (lowest order, then id), as migration 0026 did. Never demotes or
+    moves an active main stage."""
+    with transaction.atomic():
+        # Two first stages added at once: the second waits and then sees the main.
+        list(Route.objects.select_for_update().filter(pk=route_id).values_list('pk', flat=True))
+        # A closed stage cannot be the main stage; reopening it later must not
+        # leave the route with two.
+        PickupStage.objects.filter(
+            route_id=route_id, is_active=False, stage_type='main').update(stage_type='stop')
+        active = PickupStage.objects.filter(route_id=route_id, is_active=True)
+        if not active.filter(stage_type='main').exists():
+            first = active.order_by('order', 'id').first()
+            if first:
+                PickupStage.objects.filter(pk=first.pk).update(stage_type='main')
 
 
 class Trip(models.Model):
@@ -184,6 +216,9 @@ class Trip(models.Model):
                 fields=["schedule", "departure_at"],
                 name="uniq_trip_per_schedule_slot",
             )
+        ]
+        indexes = [
+            models.Index(fields=["bus", "departure_at"], name="trip_bus_departure_idx"),
         ]
 
     def save(self, *args, **kwargs):
