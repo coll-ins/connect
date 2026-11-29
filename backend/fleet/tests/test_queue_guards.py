@@ -171,3 +171,40 @@ class SilentPhones(QueueWorld, TestCase):
         entry.refresh_from_db()
         with self.frozen():
             self.assertAlmostEqual(queue.grace_left_s(entry, self.now), grace, delta=10)
+
+
+class FrontAlarmUnanswered(QueueWorld, TestCase):
+    """A bus promoted to the front with a dead phone gives the spot up after ACK_DEMOTE_S,
+    not after the full 20 minute silent window; a bus still sending GPS keeps it."""
+
+    def setUp(self):
+        self.make_world()
+        self.a, self.b, self.c = self.bus(), self.bus(), self.bus()
+        self.fix(self.a, 0, at=0)
+        self.fix(self.b, 0, at=1)
+        self.fix(self.c, 0, at=2)
+
+    def leave_front(self, at):
+        self.fix(self.c, 0, at=at - 1)
+        self.fix(self.a, 400, at=at)                # past radius + exit margin: departed
+
+    def test_dead_phone_at_the_front_is_demoted_after_the_ack_window(self):
+        self.leave_front(600)                       # b is promoted; its last fix was at t=1
+        self.assertEqual(self.line()[0][0], self.b.bus.bus_number)
+        self.fix(self.c, 0, at=600 + queue.ACK_DEMOTE_S - 10)
+        self.advance(at=600 + queue.ACK_DEMOTE_S - 5)
+        self.assertEqual(self.line()[0][0], self.b.bus.bus_number)
+        self.fix(self.c, 0, at=600 + queue.ACK_DEMOTE_S)
+        self.advance(at=600 + queue.ACK_DEMOTE_S + 1)
+        self.assertEqual(self.line()[0][0], self.c.bus.bus_number)
+        # Two buses left, so the bottom is still top-2: it is released rather than demoted.
+        self.assertTrue(QueueEvent.objects.filter(
+            bus_id=self.b.bus_id, reason='No answer to the front-of-line alarm and no signal').exists())
+
+    def test_front_bus_still_sending_gps_keeps_the_spot_without_an_ack(self):
+        self.leave_front(600)
+        for t in range(630, 600 + queue.ACK_DEMOTE_S * 2, 30):
+            self.fix(self.b, 0, at=t)
+            self.fix(self.c, 0, at=t)
+        self.advance(at=600 + queue.ACK_DEMOTE_S * 2)
+        self.assertEqual(self.line()[0][0], self.b.bus.bus_number)

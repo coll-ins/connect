@@ -194,8 +194,10 @@ class Off(QueueWorld, TestCase):
                     with mock.patch('fleet.queue.on_fix'):
                         record_driver_fix(row, lat, lng)
             return len(q)
-        run(False)  # warm caches
-        self.assertEqual(run(True), run(False))
+        # keep_ping prunes old pings on a 2% coin flip; pin it so only the hook can differ.
+        with mock.patch('drivers.traffic.random.random', return_value=1.0):
+            run(False)  # warm caches
+            self.assertEqual(run(True), run(False))
         self.assertEqual(StageQueueEntry.objects.count(), 0)
 
     def test_hook_exception_never_breaks_saving(self):

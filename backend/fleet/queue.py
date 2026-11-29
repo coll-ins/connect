@@ -32,6 +32,7 @@ EXIT_MARGIN_M = 100
 STALE_S = 180           # no fix for this long = no signal: the grace timer stops
 HARD_DEMOTE_S = 20 * 60  # ...but a bus with no signal for this long is demoted anyway
 ACK_S = 120             # a promoted conductor who has not confirmed by now shows red
+ACK_DEMOTE_S = 300      # ...and one who also has no signal by now gives up the front
 FALLBACK_KMH = 15.0
 DETOUR = 1.3            # road distance over straight-line distance
 TRAFFIC_KMH = {'heavy': 6.0, 'slow': 10.0}
@@ -127,6 +128,14 @@ def grace_due(entry, now):
 def _silent(entry, now):
     """A bus whose phone has sent nothing for HARD_DEMOTE_S: it cannot hold a top place."""
     return entry.last_fix_at is not None and (now - entry.last_fix_at).total_seconds() >= HARD_DEMOTE_S
+
+
+def _front_unanswered(entry, now):
+    """Promoted to the front, never confirmed the alarm, and no GPS: the phone is dead or
+    the bus is gone, so it cannot keep the loading spot for the full silent window."""
+    return (entry.promoted_at is not None and entry.acked_at is None
+            and (now - entry.promoted_at).total_seconds() >= ACK_DEMOTE_S
+            and not _fresh(entry, now))
 
 
 def grace_left_s(entry, now):
@@ -232,18 +241,18 @@ class _Round:
         e.grace_ref_dist_m = e.last_dist_m  # a reserved entry keeps its best distance here
         self.touch(e)
 
-    def demote(self, e):
+    def demote(self, e, reason='Not at the stage in time'):
         live = self.live()
         rank = self.rank(e)
         if len(live) <= 2:
             # The bottom is still a top-2 place: it cannot be held from afar.
-            self.end(e, 'lapsed', 'lapsed', reason='Not at the stage in time')
+            self.end(e, 'lapsed', 'lapsed', reason=reason)
             return
         e.seq = max(x.seq for x in live) + 1
         self._sort()
         self.to_reserved(e)
         e.promoted_at = e.acked_at = None
-        self.event('demoted', e, reason='Not at the stage in time', from_rank=rank, to_rank=self.rank(e))
+        self.event('demoted', e, reason=reason, from_rank=rank, to_rank=self.rank(e))
 
     def fix(self, e, dist, eta, fix_at):
         """Apply one GPS fix of this entry's bus."""
@@ -331,6 +340,8 @@ class _Round:
                 self.end(e, 'lapsed', 'lapsed', reason='Reservation ran out')
             elif e.state == 'queued' and grace_due(e, now) or e.state == 'present' and _silent(e, now):
                 self.demote(e)
+            elif e.state == 'present' and _front_unanswered(e, now):
+                self.demote(e, reason='No answer to the front-of-line alarm and no signal')
         # A reserved bus silent this long cannot be given a grace to count down: release it,
         # or it would be demoted and re-promoted on every pass and its hold would never run out.
         while True:
@@ -378,7 +389,7 @@ def needs_round(entries, now, stage=None):
             return True
         if e.state == 'queued' and (i >= 2 or grace_due(e, now)):
             return True
-        if e.state == 'present' and _silent(e, now):
+        if e.state == 'present' and (_silent(e, now) or _front_unanswered(e, now)):
             return True
         if i == 0 and e.promoted_at is None:
             return True

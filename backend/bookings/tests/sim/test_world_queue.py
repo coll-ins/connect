@@ -152,14 +152,18 @@ class WorldQueueTests(SimCase):
         self.drive([(210, w0, 2, 1500), (340, w0, 2, 1500), (470, w0, 2, 1500),
                     (600, w0, 2, 1000), (730, w0, 2, 500), (860, w0, 2, 100),
                     (211, w1, 2, 2000), (341, w1, 2, 2000), (471, w1, 2, 2000), (601, w1, 2, 2000),
-                    (731, w1, 2, 2000), (480, w1, 0, 900), (610, w1, 0, 400), (740, w1, 0, 50)])
+                    (731, w1, 2, 2000), (480, w1, 0, 900), (610, w1, 0, 400), (740, w1, 0, 50),
+                    # Company 1's front bus never confirms the alarm but its phone keeps
+                    # pinging, so it keeps the front (a dead phone would give it up).
+                    (212, w1, 1, 10), (342, w1, 1, 10), (472, w1, 1, 10), (602, w1, 1, 10),
+                    (732, w1, 1, 10)])
         self.assertEqual(self.line(w0), [(n0[1], 'present'), (n0[2], 'present')])
         self.assertFalse(QueueEvent.objects.filter(stage=w0['stage'], kind='demoted').exists())
         self.assertEqual(self.line(w1), [(n1[1], 'present'), (n1[2], 'queued'), (n1[0], 'present')])
         self.sound()
 
         # Demote: the 15 minutes run out with company 1's bus still 2 km away.
-        self.drive([(861, w1, 2, 2000)])
+        self.drive([(861, w1, 2, 2000), (862, w1, 1, 10), (985, w1, 1, 10)])
         # Grace began when its bus reached spot 2 (t=70): 15 min, plus 21 s back for the
         # 201 s gap between its fixes at t=10 and t=211 (signal counted as lost after 180 s).
         deadline = self.entry(w1, 2).grace_until
@@ -175,7 +179,8 @@ class WorldQueueTests(SimCase):
 
         # Lapse: the demoted bus never comes; the backstop job lapses it 20 minutes later.
         # The buses at the stages keep their phones on (a silent one would be demoted too).
-        self.drive([(1500, w1, 1, 5), (1501, w1, 0, 5), (1502, w0, 1, 5), (1503, w0, 2, 5)])
+        self.drive([(1500, w1, 1, 5), (1501, w1, 0, 5), (1502, w0, 1, 5), (1503, w0, 2, 5),
+                    (2185, w1, 1, 5)])
         self.at(991 + 1200)
         self.run_command('advance_stage_queues')
         self.assertEqual(self.entry(w1, 2).state, 'lapsed')

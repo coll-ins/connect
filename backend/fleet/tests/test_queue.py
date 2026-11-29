@@ -72,6 +72,7 @@ class GraceMathTests(QueueWorld, TestCase):
     def test_bus_500_m_away_that_never_comes_is_demoted_to_the_bottom(self):
         a, b, c = self.line_with_remote(500, extra=True)
         for t in range(40, 330, 30):
+            self.fix(b, 20, at=t)                 # the front bus at the stage keeps pinging
             self.fix(c, 500, at=t)
         self.assertEqual(self.entry(c).state, 'queued')
         self.fix(c, 500, at=326)
