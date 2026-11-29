@@ -20,10 +20,29 @@ export function holdDuringZoom(marker) {
   if (!marker || marker.heldDuringZoom) return marker;
   const move = marker.setLatLng;
   let pending = null;
+  let frame = 0;
+
+  // The scale changes on every frame of the zoom, so the offset is recomputed
+  // each frame, not only when a new position arrives.
+  const place = () => {
+    const map = marker._map;
+    const icon = marker.getElement?.();
+    const scale = animatedScale(map);
+    if (!pending || !icon || !scale) return;
+    const from = map.project(marker.getLatLng(), 0);
+    const to = map.project(pending, 0);
+    icon.style.translate = `${(to.x - from.x) * scale}px ${(to.y - from.y) * scale}px`;
+  };
+  const tick = () => {
+    place();
+    frame = pending ? globalThis.requestAnimationFrame?.(tick) ?? 0 : 0;
+  };
 
   const release = () => {
     const latlng = pending;
     pending = null;
+    if (frame) globalThis.cancelAnimationFrame?.(frame);
+    frame = 0;
     const icon = marker.getElement?.();
     if (icon) icon.style.translate = '';
     if (latlng) move.call(marker, latlng);
@@ -39,9 +58,8 @@ export function holdDuringZoom(marker) {
     }
     if (!pending) map.once('zoomend', release);
     pending = latlng;
-    const from = map.project(this.getLatLng(), 0);
-    const to = map.project(latlng, 0);
-    icon.style.translate = `${(to.x - from.x) * scale}px ${(to.y - from.y) * scale}px`;
+    place();
+    if (!frame) frame = globalThis.requestAnimationFrame?.(tick) ?? 0;
     return this;
   };
   marker.heldDuringZoom = true;

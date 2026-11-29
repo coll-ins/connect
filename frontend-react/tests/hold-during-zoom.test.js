@@ -57,3 +57,25 @@ test('outside a zoom the marker moves straight away', () => {
   assert.deepEqual(marker.moves, [[-1, 3]]);
   assert.equal(holdDuringZoom(marker), marker, 'holding twice is harmless');
 });
+
+test('the held offset follows the zoom scale on every frame, not only on a new position', () => {
+  const frames = [];
+  globalThis.requestAnimationFrame = (fn) => { frames.push(fn); return frames.length; };
+  globalThis.cancelAnimationFrame = () => {};
+  try {
+    const map = fakeMap();
+    const marker = holdDuringZoom(fakeMarker(map));
+    marker.setLatLng([-1, 3]);
+    assert.equal(marker.icon.style.translate, '12px 4px');
+    map._proxy.transform = 'matrix(4, 0, 0, 4, 0, 0)';   // the zoom animation moves on
+    frames.shift()();
+    assert.equal(marker.icon.style.translate, '24px 8px');
+    map._animatingZoom = false;
+    map.fire('zoomend');
+    assert.equal(marker.icon.style.translate, '');
+    assert.deepEqual(marker.moves, [[-1, 3]]);
+  } finally {
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+  }
+});
