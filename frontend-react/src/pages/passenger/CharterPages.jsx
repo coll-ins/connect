@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { paystackCheckoutUrl } from '../../utils/payment';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Bus, Plus } from 'lucide-react';
 
@@ -212,7 +213,7 @@ export function CharterDetail() {
     setBusy(true); setError('');
     try {
       const d = await apiRequest(`/charters/${id}/pay/`, { method: 'POST' });
-      window.location.href = d.authorization_url;
+      window.location.href = paystackCheckoutUrl(d.authorization_url);
     } catch (e) { setError(e.message); setBusy(false); }
   };
 

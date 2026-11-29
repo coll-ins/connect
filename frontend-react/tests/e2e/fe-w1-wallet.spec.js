@@ -4,7 +4,7 @@ import { collectPageErrors, openCompanyPage, testUser } from './fe-b-helpers.js'
 const WALLET = '/api/wallet/';
 const TOPUP = '/api/wallet/topup/';
 const TX = '/api/wallet/transactions/';
-const PAYSTACK = 'https://checkout.paystack.test/pay/abc';
+const PAYSTACK = 'https://checkout.paystack.com/pay/abc';
 
 const open = (page, path, handler) => openCompanyPage(page, 'passenger', path, handler);
 // Cash is off at launch (CASH_ENABLED): only a cash-enabled deployment and a rider who earned it see the option.
@@ -34,7 +34,7 @@ test.describe('wallet page', () => {
 
 test.describe('top-up', () => {
   test('a valid amount posts it and redirects to the Paystack page', async ({ page }) => {
-    await page.route('https://checkout.paystack.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Paystack</h1>' }));
+    await page.route('https://checkout.paystack.com/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Paystack</h1>' }));
     let body = null;
     await open(page, '/passenger/wallet', (path, request) => {
       if (path === TOPUP && request.method() === 'POST') {
@@ -50,7 +50,7 @@ test.describe('top-up', () => {
   });
 
   test('a double click sends one request', async ({ page }) => {
-    await page.route('https://checkout.paystack.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Paystack</h1>' }));
+    await page.route('https://checkout.paystack.com/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Paystack</h1>' }));
     await open(page, '/passenger/wallet', (path) => (path === WALLET ? bal('0.00') : undefined));
     // Later routes win: hold the answer briefly so both clicks land while it is in flight.
     let posts = 0;

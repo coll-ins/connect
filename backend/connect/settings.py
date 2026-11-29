@@ -239,9 +239,8 @@ if not DEBUG:
     SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'True').lower() == 'true'
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    # Start low; raise to a year once HTTPS is confirmed working.
     SECURE_HSTS_SECONDS = int(
-        os.getenv('SECURE_HSTS_SECONDS', '3600')
+        os.getenv('SECURE_HSTS_SECONDS', '31536000')
     )
     SECURE_HSTS_INCLUDE_SUBDOMAINS = (
         os.getenv(
@@ -489,8 +488,8 @@ if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'True').lower() == 'true'
-    # Start low. Raise to 31536000 only after HTTPS is confirmed stable.
-    SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '3600'))
+    # HTTPS is live on Render and Vercel, so a year. Override with SECURE_HSTS_SECONDS.
+    SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '31536000'))
     # W005/W021 are deliberate: no includeSubDomains/preload until HTTPS is proven on every
     # subdomain. Any OTHER deploy warning still fails the release check.
     SILENCED_SYSTEM_CHECKS = ['security.W005', 'security.W021']
