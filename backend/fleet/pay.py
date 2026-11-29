@@ -12,6 +12,7 @@ from datetime import timedelta
 from decimal import ROUND_CEILING, Decimal, InvalidOperation
 
 from django.conf import settings
+from django.core.cache import cache
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -129,6 +130,18 @@ def start_payment(bus, trip, origin, dest, fare_per_seat, seats, phone, session_
         raise PayError('Seats must be 1 to 9.')
     now = timezone.now()
     q = quote(fare_per_seat, seats, fee_per_seat)
+    # The trip lock serialises one trip; this serialises one phone across trips, so two
+    # sessions on different buses cannot both slip past the per-phone limits.
+    phone_lock = f'ussd-phone:{phone}'
+    if not cache.add(phone_lock, 1, timeout=30):
+        raise PayError('You have a payment waiting. Check your phone and enter your PIN.')
+    try:
+        return _start_payment_locked(bus, trip, origin, dest, seats, phone, session_id, now, q)
+    finally:
+        cache.delete(phone_lock)
+
+
+def _start_payment_locked(bus, trip, origin, dest, seats, phone, session_id, now, q):
     try:
         with transaction.atomic():
             locked = Trip.objects.select_for_update(of=('self',)).get(pk=trip.pk)

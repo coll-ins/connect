@@ -531,6 +531,14 @@ class UssdMenuTests(PayWorld, TestCase):
         self.assertEqual(out, 'END You have a payment waiting. Check your phone and enter your PIN.')
         self.assertEqual(push.call_count, 1)
 
+    def test_a_phone_mid_payment_on_another_bus_cannot_start_a_second_one(self):
+        # Another session of this phone holds the per-phone lock (any trip): no second push.
+        with mock.patch('fleet.daraja.stk_push', return_value=('MR1', 'ws_1')) as push:
+            with mock.patch('fleet.pay.cache.add', return_value=False):
+                out = self.dial(f'1*{self.bus_no}*2*1*1', session='OTHER')
+        self.assertEqual(out, 'END You have a payment waiting. Check your phone and enter your PIN.')
+        self.assertEqual((push.call_count, UssdPayment.objects.count()), (0, 0))
+
     def test_when_the_push_is_refused_the_session_ends_and_the_row_is_failed(self):
         with mock.patch('fleet.daraja.stk_push', side_effect=daraja.DarajaError('no')):
             out = self.dial(f'1*{self.bus_no}*2*1*1')
