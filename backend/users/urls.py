@@ -7,6 +7,7 @@ urlpatterns = [
     path('', views.user_api_root, name='user-api-root'),
     path('csrf/', views.csrf_token, name='csrf-token'),
     path('signup/', views.signup, name='signup'),
+    path('signup/code/', views.signup_code, name='signup-code'),
     path('register/', views.signup, name='register'),
     path('admin-signup/', views.admin_signup, name='admin-signup'),
     path('login/', views.user_login, name='login'),
