@@ -108,8 +108,10 @@ class GraceMathTests(QueueWorld, TestCase):
         self.advance(at=5 + 1199)
         self.assertEqual(self.entry(c).state, 'queued')
         self.advance(at=5 + 1200)
-        self.assertEqual(self.entry(c).state, 'reserved')
+        # Demoted once; every bus in this line is silent, so none can hold a top place and c is released.
         self.assertEqual(QueueEvent.objects.filter(kind='demoted', bus_id=c.bus_id).count(), 1)
+        self.assertEqual(self.entry(c).state, 'lapsed')
+        self.assertFalse(self.advance(at=5 + 1200))
 
     def test_signal_back_gives_back_the_time_without_signal(self):
         a, b, c = self.line_with_remote(1000, extra=True)
