@@ -101,6 +101,17 @@ class IntraCompanyTests(SweepBase):
         self.assertFalse(r.status_code == 200 and ('700000033' in body or '-2.71828' in body),
                          'route-scoped operator got phone/GPS of a driver on a route they are not assigned')
 
+    def test_scoped_operator_sees_phone_and_gps_once_they_handle_the_drivers_route(self):
+        op = self.users['route-scoped operator']
+        op.assigned_routes.add(self.route_a2)
+        c = APIClient()
+        c.force_authenticate(op)
+        r = c.get(f'/api/drivers/{self.driver_a2.id}/')
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('700000033', r.content.decode())
+        listed = {d['id']: d for d in c.get('/api/drivers/').json()}
+        self.assertTrue(listed[self.driver_a2.id]['phone_number'])
+
     def test_conductor_cannot_touch_other_conductors_bus_trip_booking(self):
         bad = self.run_sweep(self.drv_acct)
         self.assertEqual(bad, [])

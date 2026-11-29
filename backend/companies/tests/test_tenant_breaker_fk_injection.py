@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 
 from bookings.models import Booking
 from buses.models import Bus
-from companies.models import Route, Trip
+from companies.models import Trip
 from companies.tests.test_tenant_breaker_sweep import SweepBase, User
 from drivers.models import Driver
 
@@ -110,10 +110,10 @@ class FkInjectionTests(SweepBase):
         self.no_b(r)
 
     def test_bus_create_company_param_cannot_target_b(self):
-        r = self.mgr.post('/api/buses/', {
+        self.mgr.post('/api/buses/', {
             'registration_number': 'MAL-1', 'bus_number': 'MAL', 'capacity': 14, 'company': self.b.id}, format='json')
         self.assertFalse(Bus.objects.filter(registration_number='MAL-1', company=self.b).exists())
-        r = self.mgr.patch(f'/api/buses/{self.bus_a.id}/', {'company': self.b.id}, format='json')
+        self.mgr.patch(f'/api/buses/{self.bus_a.id}/', {'company': self.b.id}, format='json')
         self.bus_a.refresh_from_db()
         self.assertEqual(self.bus_a.company_id, self.a.id)
 
@@ -121,7 +121,7 @@ class FkInjectionTests(SweepBase):
         for payload in ({'company': self.b.id, 'role': 'company_manager'},
                         {'company_id': self.b.id, 'role': 'company_manager'},
                         {'role': 'platform_admin'}):
-            r = self.mgr.post('/api/users/company-staff/', {
+            self.mgr.post('/api/users/company-staff/', {
                 'username': 'mal', 'password': 'Str0ng-pass-99', 'email': 'mal@x.example',
                 'phone_number': '+254799000002', **payload}, format='json')
             u = User.objects.filter(username='mal').first()
@@ -133,7 +133,7 @@ class FkInjectionTests(SweepBase):
 
     def test_staff_patch_cannot_move_a_staff_to_b_or_escalate(self):
         op = self.users['operator']
-        r = self.mgr.patch(f'/api/users/company-staff/{op.id}/', {
+        self.mgr.patch(f'/api/users/company-staff/{op.id}/', {
             'company': self.b.id, 'company_id': self.b.id, 'is_superuser': True, 'is_staff': True,
             'role': 'platform_admin'}, format='json')
         op.refresh_from_db()
@@ -206,7 +206,7 @@ class FkInjectionTests(SweepBase):
             ('post', f'/api/bookings/{self.booking_b.id}/location/', {'latitude': 1, 'longitude': 1}),
             ('post', f'/api/bookings/{self.booking_b.id}/reroute/', {}),
             ('post', f'/api/bookings/{self.booking_b.id}/resolve-incident/', {'action': 'refund'}),
-            ('get', f'/api/wallet/topup/ZZBTOPUP1/', {}),
+            ('get', '/api/wallet/topup/ZZBTOPUP1/', {}),
             ('post', f'/api/bookings/{self.booking_b.id}/cancel/', {}),
         ):
             r = getattr(self.pax, method)(url, body, format='json')

@@ -5,7 +5,6 @@ operator A, route-scoped operator A} x {GET,POST,PUT,PATCH,DELETE} with company 
 A call is a failure when it is 2xx on a non-public route, a 5xx, or its body carries a
 company-B secret (phones, PINs, emails, GPS, money refs, names) on any route.
 """
-import datetime as dt
 import re
 from decimal import Decimal
 
@@ -13,11 +12,9 @@ from django.contrib.auth import get_user_model
 from django.urls import get_resolver, reverse
 from rest_framework.test import APIClient
 
-from companies.models import PickupStage
 from companies.tests.test_company_isolation_matrix import (
-    ADMIN, CLASSIFICATION, INBOUND, PUBLIC, MatrixBase,
+    CLASSIFICATION, INBOUND, PUBLIC, MatrixBase,
 )
-from drivers.models import Driver
 from wallets.models import Wallet, WalletTopUp, WalletTransaction
 
 User = get_user_model()

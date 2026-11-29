@@ -26,6 +26,7 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 from django.db.models import Q
 from users.phone import canonical_phone, phone_variants
+from users.route_scope import operator_route_ids
 
 
 COMPANY_STAFF_ROLES = {
@@ -67,6 +68,35 @@ def _can_view_driver(user, driver):
         return is_driver_account_for(user, driver)
 
     return False
+
+
+# A route-scoped operator still needs every conductor's name and bus to assign trips, but a
+# conductor's phone and live position belong only to the operators of the routes they drive.
+PRIVATE_DRIVER_FIELDS = ('phone_number', 'latitude', 'longitude', 'location_updated_at')
+
+
+def _drivers_on_routes(driver_ids, route_ids):
+    now = timezone.now()
+    return set(Trip.objects.filter(
+        driver_id__in=driver_ids, route_id__in=route_ids,
+        departure_at__gte=now - timedelta(hours=12), departure_at__lte=now + timedelta(hours=36),
+    ).exclude(status='cancelled').values_list('driver_id', flat=True))
+
+
+def _scoped_driver_data(user, rows):
+    """Serialized drivers, with the private fields blanked for drivers a route-scoped
+    operator does not handle today."""
+    route_ids = operator_route_ids(user)
+    data = DriverSerializer(rows, many=True).data
+    if route_ids is None:
+        return data
+    mine = _drivers_on_routes([d['id'] for d in data], route_ids)
+    for d in data:
+        if d['id'] not in mine:
+            for f in PRIVATE_DRIVER_FIELDS:
+                if f in d:
+                    d[f] = None
+    return data
 
 
 def _can_manage_driver(user, driver):
@@ -169,7 +199,7 @@ def driver_list(request):
             )
 
         return Response(
-            DriverSerializer(queryset, many=True).data,
+            _scoped_driver_data(request.user, queryset),
             status=status.HTTP_200_OK,
         )
 
@@ -367,7 +397,7 @@ def driver_detail(request, driver_id):
             )
 
         return Response(
-            DriverSerializer(driver).data,
+            _scoped_driver_data(request.user, [driver])[0],
             status=status.HTTP_200_OK,
         )
 
