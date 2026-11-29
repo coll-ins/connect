@@ -25,9 +25,9 @@ from .models import LIVE, BusShift, CompanyFleetSettings, QueueEvent, RouteTimeB
 
 logger = logging.getLogger(__name__)
 
-# Phone fixes are accepted up to 50 m accuracy: a bus must be that far past the
-# radius before it counts as gone, so GPS wobble at the edge never departs it.
-EXIT_MARGIN_M = 50
+# Phone fixes are accepted up to 50 m accuracy: a bus must be twice that far past
+# the radius before it counts as gone, so one noisy fix never departs it.
+EXIT_MARGIN_M = 100
 STALE_S = 180           # no fix for this long = no signal: the grace timer stops
 HARD_DEMOTE_S = 20 * 60  # ...but a bus with no signal for this long is demoted anyway
 ACK_S = 120             # a promoted conductor who has not confirmed by now shows red
@@ -118,6 +118,11 @@ def grace_due(entry, now):
     return entry.grace_until <= stopped or (now - entry.last_fix_at).total_seconds() >= HARD_DEMOTE_S
 
 
+def _silent(entry, now):
+    """A present bus whose phone has sent nothing for HARD_DEMOTE_S: it cannot hold a place."""
+    return entry.last_fix_at is not None and (now - entry.last_fix_at).total_seconds() >= HARD_DEMOTE_S
+
+
 def grace_left_s(entry, now):
     if entry.grace_until is None:
         return None
@@ -185,6 +190,7 @@ class _Round:
             stage=self.stage, bus_id=bus_id, driver_id=driver_id, state=state,
             seq=(max((e.seq for e in live), default=0) + 1),
             reserved_until=self.hold_until() if state == 'reserved' else None,
+            grace_ref_dist_m=dist if state == 'reserved' else None,
             last_dist_m=dist, last_eta_s=eta, last_fix_at=fix_at, created_at=self.now)
         self.entries.append(entry)
         if position is not None and position < len(live) + 1:
@@ -217,6 +223,7 @@ class _Round:
         e.state = 'reserved'
         e.reserved_until = self.hold_until()
         self._clear_grace(e)
+        e.grace_ref_dist_m = e.last_dist_m  # a reserved entry keeps its best distance here
         self.touch(e)
 
     def demote(self, e):
@@ -266,13 +273,29 @@ class _Round:
                 self.to_reserved(e)
             return
         if e.state == 'reserved':
-            if prev_dist is not None and dist < prev_dist - APPROACH_M:
+            # Only a new best distance renews the hold, so GPS jitter in place cannot keep it.
+            best = e.grace_ref_dist_m if e.grace_ref_dist_m is not None else prev_dist
+            if best is not None and dist < best - APPROACH_M:
                 e.reserved_until = self.hold_until()
+                e.grace_ref_dist_m = dist
             return
         # queued: the deadline follows the latest ETA but never moves later by itself,
         # so a bus that parks near the stage cannot hold a top-2 place.
-        e.grace_until = min(e.grace_until, now + timedelta(seconds=grace_s(self.settings, eta)))
+        # A bus granted the closing-in extension keeps its deadline while it keeps closing in.
+        if not (e.grace_extended and self._still_closing(e, dist)):
+            e.grace_until = min(e.grace_until, now + timedelta(seconds=grace_s(self.settings, eta)))
         self._closing_in(e, dist)
+
+    def _still_closing(self, e, dist):
+        if e.grace_ref_at is None or not e.grace_ref_dist_m:
+            return False
+        elapsed = (self.now - e.grace_ref_at).total_seconds()
+        if elapsed < CLOSING_MIN_S:
+            return True
+        closing = (e.grace_ref_dist_m - dist) / e.grace_ref_dist_m * CLOSING_WINDOW_S / elapsed >= CLOSING_FRACTION
+        if elapsed >= CLOSING_WINDOW_S:
+            e.grace_ref_dist_m, e.grace_ref_at = dist, self.now
+        return closing
 
     def _closing_in(self, e, dist):
         if e.grace_extended or e.grace_ref_at is None or not e.grace_ref_dist_m:
@@ -300,7 +323,7 @@ class _Round:
         for e in self.live():
             if e.state == 'reserved' and e.reserved_until and now >= e.reserved_until:
                 self.end(e, 'lapsed', 'lapsed', reason='Reservation ran out')
-            elif e.state == 'queued' and grace_due(e, now):
+            elif e.state == 'queued' and grace_due(e, now) or e.state == 'present' and _silent(e, now):
                 self.demote(e)
         for i, e in enumerate(self.live()):
             if i < 2 and e.state == 'reserved':
@@ -340,6 +363,8 @@ def needs_round(entries, now, stage=None):
         if e.state == 'reserved' and (i < 2 or (e.reserved_until and now >= e.reserved_until)):
             return True
         if e.state == 'queued' and (i >= 2 or grace_due(e, now)):
+            return True
+        if e.state == 'present' and _silent(e, now):
             return True
         if i == 0 and e.promoted_at is None:
             return True
@@ -641,6 +666,8 @@ def override(settings, stage, actor, action, reason, entry_id=None, bus_id=None,
     try:
         with transaction.atomic():
             rnd = _Round(stage.pk, settings, now)
+            if rnd.stage.stage_type != 'main' or not rnd.stage.is_active:
+                raise QueueError('This stage is no longer a main stage.')
             live = rnd.live()
             if action == 'admit':
                 bus = Bus.objects.filter(pk=bus_id, company_id=stage.route.company_id, is_active=True).first()
@@ -674,8 +701,26 @@ def override(settings, stage, actor, action, reason, entry_id=None, bus_id=None,
             rnd.settle()
             rnd.flush()
             return e
+    except PickupStage.DoesNotExist:
+        raise QueueError('Stage not found.', 404)
     except IntegrityError:
         raise QueueError('That bus is already in a queue.')
+
+
+def clear(settings, now=None):
+    """Queue turned off: free every live entry so turning it on again starts clean."""
+    now = now or timezone.now()
+    stage_ids = (StageQueueEntry.objects.filter(state__in=LIVE, stage__route__company_id=settings.company_id)
+                 .values_list('stage_id', flat=True).distinct())
+    for stage_id in sorted(stage_ids):
+        try:
+            with transaction.atomic():
+                rnd = _Round(stage_id, settings, now)
+                for e in rnd.live():
+                    rnd.end(e, 'lapsed', 'lapsed', reason='Queue turned off')
+                rnd.flush()
+        except PickupStage.DoesNotExist:
+            continue  # deleted meanwhile: its entries went with it
 
 
 # ------------------------------------------------------------------ reads
@@ -750,7 +795,8 @@ def release_advice(stage, entries, now):
     return out
 
 
-def board(stage, settings, now=None):
+def board(stage, settings, now=None, advance_first=True):
+    """advance_first=False for read-only viewers: a GET by them must not write."""
     now = now or timezone.now()
 
     def read():
@@ -758,7 +804,7 @@ def board(stage, settings, now=None):
                     .select_related('bus', 'driver').order_by('seq', 'id'))
 
     entries = read()
-    if settings is not None and advance(stage, settings, now, entries):
+    if advance_first and settings is not None and advance(stage, settings, now, entries):
         entries = read()
     events = (QueueEvent.objects.filter(stage=stage).select_related('bus', 'actor')
               .order_by('-created_at', '-id')[:20])

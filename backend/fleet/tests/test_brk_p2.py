@@ -1,12 +1,10 @@
 """Breaker attacks on the P2 stage queue. A failing test here is a confirmed bug."""
-from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
 
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
 
 from buses.models import Bus
 from companies.models import Company, PickupStage, Route
@@ -47,7 +45,7 @@ class Stuck(QueueWorld, TestCase):
         a, b = self.bus(), self.bus()
         self.fix(a, 0, at=0)
         self.fix(b, 0, at=1)
-        self.advance(at=6 * 3600)
+        self.fix(b, 0, at=6 * 3600)       # b's phone is alive, a's is dead
         with self.frozen():
             queue.advance_all(self.now)
         self.assertNotEqual(self.line()[0][0], a.bus.bus_number,

@@ -47,7 +47,7 @@ class GraceMathTests(QueueWorld, TestCase):
             self.d = self.bus()
             self.reserve(self.d, metres + 100, at=6)
         self.fix(a, 0, at=8)
-        self.fix(a, 260, at=10)                                   # past radius + 50 m: gone
+        self.fix(a, 300, at=10)                                   # past radius + 100 m: gone
         self.assertEqual(self.entry(a).state, 'departed')
         self.assertEqual(self.entry(c).state, 'queued')
         return a, b, c
@@ -129,14 +129,15 @@ class GraceMathTests(QueueWorld, TestCase):
         self.assertTrue(e.grace_extended)
         self.assertEqual(self.secs(e.grace_until), 10 + 900)
         self.assertEqual(QueueEvent.objects.filter(kind='extended').count(), 1)
-        self.fix(c, 500, at=370)                                  # deadline follows the ETA again
-        self.assertEqual(self.secs(self.entry(c).grace_until), 370 + 315)
-        for t in (430, 490, 550, 610):                            # parked 500 m out
+        self.fix(c, 500, at=370)                                  # still closing in: the extension stays
+        self.assertEqual(self.secs(self.entry(c).grace_until), 10 + 900)
+        for t in (430, 490, 550, 610, 670):                       # then parks 500 m out: the deadline follows the ETA
             self.fix(c, 500, at=t)
-        self.assertEqual(self.entry(c).state, 'queued')           # would have run out at 520
-        self.fix(c, 500, at=670)
+        self.assertEqual(self.secs(self.entry(c).grace_until), 430 + 315)
         self.assertEqual(QueueEvent.objects.filter(kind='extended').count(), 1)
-        self.advance(at=685)
+        self.advance(at=744)
+        self.assertEqual(self.entry(c).state, 'queued')
+        self.advance(at=745)
         self.assertEqual(self.entry(c).state, 'lapsed')           # nobody behind: cannot keep a top-2 place
 
     def test_grace_never_passes_the_15_minute_cap(self):
@@ -286,6 +287,11 @@ class ReservationTests(QueueWorld, TestCase):
         self.assertEqual(self.secs(self.entry(self.c).reserved_until), 600 + 1200)
         self.fix(self.c, 7890, at=900)                            # 10 m: no refresh
         self.assertEqual(self.secs(self.entry(self.c).reserved_until), 600 + 1200)
+        self.fix(self.c, 7960, at=1000)                           # jitter back out, then in: still no refresh
+        self.fix(self.c, 7900, at=1030)
+        self.assertEqual(self.secs(self.entry(self.c).reserved_until), 600 + 1200)
+        self.fix(self.a, 0, at=1100)                              # A and B keep their phones on
+        self.fix(self.b, 0, at=1101)
         self.advance(at=1799)
         self.assertEqual(self.entry(self.c).state, 'reserved')
         self.advance(at=1800)
@@ -412,6 +418,8 @@ class CronTests(QueueWorld, TestCase):
         self.fix(b, 0, at=1)
         self.reserve(c, 6000, at=2)
         old = BusShift.objects.create(bus=self.bus().bus, driver=self.bus(), opened_at=self.t0 - timedelta(hours=17))
+        self.fix(a, 0, at=1100)                                   # A and B keep their phones on
+        self.fix(b, 0, at=1101)
         self.at(2 + 1300)
         out = StringIO()
         with self.frozen():

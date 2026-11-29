@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowUpDown, BellRing, SignalZero } from 'lucide-react';
 import { apiRequest } from '../../api';
 import AsyncPanel from '../../components/ui/AsyncPanel';
@@ -6,7 +6,7 @@ import Modal from '../../components/ui/Modal';
 import useAsyncData from '../../hooks/useAsyncData';
 import { useAuth } from '../../context/AuthContext';
 import useFleetSocket from '../../hooks/useFleetSocket';
-import { EVENT_LABELS, STATE_LABELS, entryDetail } from '../../utils/queueFormat';
+import { EVENT_LABELS, STATE_LABELS, cleanBoard, entryDetail } from '../../utils/queueFormat';
 import './StageBoard.css';
 
 const POLL_MS = 10000;
@@ -121,7 +121,7 @@ export default function StageBoard() {
   const stages = useAsyncData(() => apiRequest('/fleet/stages/', { silent: true }), []);
   const [stageId, setStageId] = useState('');
   const [dialog, setDialog] = useState(null);
-  const list = stages.data?.stages || [];
+  const list = Array.isArray(stages.data?.stages) ? stages.data.stages : [];
   const current = stageId || (list[0] ? String(list[0].id) : '');
 
   const board = useAsyncData(
@@ -136,8 +136,8 @@ export default function StageBoard() {
   }, [reload]);
   useFleetSocket(current ? `/ws/fleet/stages/${current}/` : '', useCallback(() => reload(), [reload]));
 
-  const canChange = Boolean(stages.data?.can_override && board.data?.queue_enabled);
-  const data = board.data;
+  const data = useMemo(() => cleanBoard(board.data), [board.data]);
+  const canChange = Boolean(stages.data?.can_override && data?.queue_enabled);
 
   return (
     <section className="sb" aria-labelledby="stage-board-title">

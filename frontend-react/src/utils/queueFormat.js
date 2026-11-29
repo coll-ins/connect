@@ -49,6 +49,22 @@ export const EVENT_LABELS = {
   override_admit: 'admitted by operator',
 };
 
+/** A board response with the fields the page loops over guaranteed, so a bad payload cannot crash it. */
+export function cleanBoard(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rows = (value) => (Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : []);
+  const advice = raw.advice && typeof raw.advice === 'object'
+    ? { ...raw.advice, reasons: Array.isArray(raw.advice.reasons) ? raw.advice.reasons.map(String) : [] }
+    : null;
+  return {
+    ...raw,
+    stage: { ...(raw.stage && typeof raw.stage === 'object' ? raw.stage : {}) },
+    entries: rows(raw.entries).map((e) => ({ ...e, state: String(e.state ?? '') })),
+    events: rows(raw.events).map((ev) => ({ ...ev, kind: String(ev.kind ?? '') })),
+    advice,
+  };
+}
+
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export const hasDay = (mask, index) => Boolean(mask & (1 << index));

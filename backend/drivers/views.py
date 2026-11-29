@@ -600,6 +600,8 @@ def record_driver_fix(driver, latitude, longitude, simulated=False, fixed_at=Non
 MAX_FIX_ACCURACY_M = 50
 # No matatu covers ground faster than this between two fixes.
 MAX_FIX_SPEED_KMH = 140
+# Implied speed is checked against the last fix up to this old; a bus can be far away after a gap.
+MAX_SPEED_CHECK_GAP_S = 30 * 60
 
 
 def _imprecise_fix(driver, latitude, longitude, accuracy, fixed_at=None):
@@ -611,7 +613,7 @@ def _imprecise_fix(driver, latitude, longitude, accuracy, fixed_at=None):
         accuracy = float(accuracy)
     except (TypeError, ValueError):
         return 'no_accuracy'
-    if not 0 <= accuracy <= MAX_FIX_ACCURACY_M:
+    if not 0 < accuracy <= MAX_FIX_ACCURACY_M:
         return 'low_accuracy'
     now = timezone.now()
     if fixed_at is not None and now - fixed_at > timedelta(seconds=settings.GPS_FIX_MAX_AGE_SECONDS):
@@ -625,8 +627,8 @@ def _imprecise_fix(driver, latitude, longitude, accuracy, fixed_at=None):
     if driver.latitude is None or driver.location_updated_at is None:
         return None
     seconds = ((fixed_at or now) - driver.location_updated_at).total_seconds()
-    if seconds <= 0 or seconds > 120:
-        return None  # an old last fix says nothing about speed
+    if seconds <= 0 or seconds > MAX_SPEED_CHECK_GAP_S:
+        return None  # an older last fix says nothing about speed
     from bookings.departure import _metres
     metres = _metres(float(driver.latitude), float(driver.longitude), latitude, longitude)
     if metres > 100 and metres / seconds * 3.6 > MAX_FIX_SPEED_KMH:
