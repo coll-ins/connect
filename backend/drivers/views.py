@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, time, timedelta
 
 from django.db import transaction
@@ -97,6 +98,44 @@ def _scoped_driver_data(user, rows):
                 if f in d:
                     d[f] = None
     return data
+
+
+def _driver_logins(driver):
+    """The login accounts that stand for this driver: same phone, driver role, same company."""
+    return (
+        get_user_model().objects.select_for_update()
+        .filter(role='driver', phone_number__in=phone_variants(driver.phone_number))
+        .filter(Q(company__isnull=True) | Q(company_id=driver.company_id))
+    )
+
+
+def _release_login(user):
+    """Close a removed driver's login and free its phone. The row stays, because
+    bookings and payments may point at it; delete_account anonymises the same way."""
+    user.username = f'deleted_{user.pk}_{uuid.uuid4().hex[:12]}'
+    user.phone_number = None
+    user.is_active = False
+    user.set_unusable_password()
+    user.save(update_fields=['username', 'phone_number', 'is_active', 'password'])
+    user.push_subscriptions.all().delete()
+
+
+def _unused_passenger(user):
+    """A passenger account that never did anything: nothing to lose by turning it into a driver login."""
+    from bookings.models import Booking
+    from charters.models import CharterRequest
+    from deliveries.models import Parcel
+    from wallets.models import Wallet
+
+    return (
+        user.role == 'passenger' and user.company_id is None
+        and not user.is_staff and not user.is_superuser
+        and not Booking.objects.filter(user=user).exists()
+        and not Parcel.objects.filter(sender=user).exists()
+        and not CharterRequest.objects.filter(passenger=user).exists()
+        and not Wallet.objects.filter(user=user).filter(
+            Q(available_balance__gt=0) | Q(held_balance__gt=0)).exists()
+    )
 
 
 def _can_manage_driver(user, driver):
@@ -313,7 +352,11 @@ def driver_list(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    if CustomUser.objects.filter(phone_number=phone_number).exists():
+    holders = list(CustomUser.objects.filter(phone_number__in=phone_variants(phone_number)))
+    if len(holders) > 1 or any(
+        h.is_superuser or h.is_staff or h.role != 'passenger' or h.company_id is not None
+        for h in holders
+    ):
         return Response(
             {'error': 'That phone number is already linked to a user.'},
             status=status.HTTP_400_BAD_REQUEST,
@@ -339,13 +382,37 @@ def driver_list(request):
         with transaction.atomic():
             driver = serializer.save(company=company)
 
-            CustomUser.objects.create_user(
-                username=username,
-                phone_number=phone_number,
-                password=password,
-                role='driver',
-                company=company,
+            squatter = (
+                CustomUser.objects.select_for_update().filter(pk=holders[0].pk).first()
+                if holders else None
             )
+            if squatter is not None:
+                # Anyone can sign up with a number they don't own, so a passenger
+                # account that never booked, paid or held money must not block the
+                # real driver. The manager's password replaces theirs.
+                if not _unused_passenger(squatter):
+                    transaction.set_rollback(True)   # undo the driver row made above
+                    return Response(
+                        {'error': 'That phone number belongs to a passenger account that has '
+                                  'bookings or money on it. Ask them to close it in Settings, '
+                                  'or use another number.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                squatter.role = 'driver'
+                squatter.company = company
+                squatter.phone_number = phone_number
+                squatter.is_active = True
+                squatter.set_password(password)
+                squatter.save()
+                squatter.push_subscriptions.all().delete()
+            else:
+                CustomUser.objects.create_user(
+                    username=username,
+                    phone_number=phone_number,
+                    password=password,
+                    role='driver',
+                    company=company,
+                )
     except IntegrityError:
         # Another request took the bus or the phone number after validation.
         bus = serializer.validated_data.get('bus')
@@ -439,6 +506,8 @@ def driver_detail(request, driver_id):
                         status=status.HTTP_409_CONFLICT,
                     )
 
+                for login in _driver_logins(locked_driver):
+                    _release_login(login)
                 locked_driver.delete()
 
         except Driver.DoesNotExist:
@@ -519,6 +588,9 @@ def driver_detail(request, driver_id):
                     login.save(update_fields=['phone_number'])
 
             serializer.save(**save_kwargs)
+            if 'is_available' in serializer.validated_data:
+                # The only "deactivate" the app offers: it must also cut the login.
+                _driver_logins(driver).update(is_active=serializer.validated_data['is_available'])
     except IntegrityError:
         bus = serializer.validated_data.get('bus')
         if bus and Driver.objects.filter(bus=bus).exclude(pk=driver.pk).exists():

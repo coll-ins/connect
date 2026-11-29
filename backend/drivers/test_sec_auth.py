@@ -34,16 +34,23 @@ class DriverOffboarding(APITestCase):
                                pickup_location='S1', seats=1, total_amount=Decimal('100'), status='confirmed')
 
     def test_deactivated_driver_cannot_keep_reading_passenger_data(self):
-        m = APIClient(); m.force_authenticate(self.mgr)
-        r = m.patch(f'/api/drivers/{self.driver.id}/', {'is_available': False}, format='json')
-        self.assertEqual(r.status_code, 200, r.content)
-        # The only way the app says "deactivate the driver" (DELETE returns 409 for a driver with history).
+        # Signed in before the manager deactivates the driver (the session must die at once).
         c = Client()
         self.assertEqual(c.post('/api/users/login/', {'phone_number': '0711888002', 'password': PW},
                                 content_type='application/json').status_code, 200)
+        m = APIClient(); m.force_authenticate(self.mgr)
+        r = m.patch(f'/api/drivers/{self.driver.id}/', {'is_available': False}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
         r = c.get(f'/api/bookings/driver/{self.driver.id}/')
         self.assertIn(r.status_code, (401, 403), 'deactivated driver still reads the manifest: %s' % r.status_code)
         self.assertNotIn(b'254711888003', r.content, 'passenger phone number visible to a deactivated driver')
+        # and a fresh sign-in is refused (the original asserted 200 here, which is the bug itself)
+        self.assertEqual(Client().post('/api/users/login/', {'phone_number': '0711888002', 'password': PW},
+                                       content_type='application/json').status_code, 401)
+        # switching the driver back on restores the login
+        m.patch(f'/api/drivers/{self.driver.id}/', {'is_available': True}, format='json')
+        self.assertEqual(Client().post('/api/users/login/', {'phone_number': '0711888002', 'password': PW},
+                                       content_type='application/json').status_code, 200)
 
     def test_manager_has_a_way_to_cut_a_drivers_login(self):
         m = APIClient(); m.force_authenticate(self.mgr)

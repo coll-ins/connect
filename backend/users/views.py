@@ -656,10 +656,21 @@ def company_staff_detail(request, staff_id):
             status=status.HTTP_403_FORBIDDEN
         )
 
-    if staff_user.role not in COMPANY_STAFF_ROLES:
+    is_driver_login = staff_user.role == 'driver'
+    if staff_user.role not in COMPANY_STAFF_ROLES and not is_driver_login:
         return Response(
             {'error': 'This user is not a company staff member.'},
             status=status.HTTP_403_FORBIDDEN
+        )
+
+    if is_driver_login and (
+        request.method != 'PATCH' or not isinstance(request.data, dict)
+        or set(request.data) - {'is_active'}
+    ):
+        # Phone and removal belong to the driver record (/api/drivers/).
+        return Response(
+            {'error': 'A driver account can only be switched on or off here.'},
+            status=status.HTTP_400_BAD_REQUEST
         )
 
     if not user.is_superuser:
