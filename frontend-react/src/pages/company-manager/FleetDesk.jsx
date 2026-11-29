@@ -56,7 +56,10 @@ export default function FleetDesk({ readOnly = false }) {
   const [query, setQuery] = useState(null);
   const [error, setError] = useState('');
   const desk = useAsyncData(
-    () => (query ? apiRequest(`/fleet/desk/?fleet=${encodeURIComponent(query.fleet)}&date=${query.day}`, { silent: true }) : Promise.resolve(null)),
+    () => (query
+      ? apiRequest(`/fleet/desk/?fleet=${encodeURIComponent(query.fleet)}&date=${query.day}`, { silent: true })
+        .catch((e) => { if (e.status === 404) return { notFound: true }; throw e; })
+      : Promise.resolve(null)),
     [query],
   );
   const waiting = useAsyncData(() => apiRequest('/fleet/remittances/', { silent: true }), []);
@@ -133,7 +136,10 @@ export default function FleetDesk({ readOnly = false }) {
 
       {query && (
         <AsyncPanel status={desk.error ? 'error' : desk.loading || !d ? 'loading' : 'ready'} onRetry={desk.reload} title="the fleet desk">
-          {d && (
+          {d?.notFound && (
+            <p className="fd-note" role="status">No bus with fleet number {query.fleet} in your company. Check the number painted on the bus.</p>
+          )}
+          {d && !d.notFound && (
             <>
               <h2>{d.bus.fleet_number}, {d.date}</h2>
               <Totals t={d.totals} />

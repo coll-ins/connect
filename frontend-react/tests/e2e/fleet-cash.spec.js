@@ -65,3 +65,15 @@ test('conductor must give a real M-Pesa code before anything is sent', async ({ 
   await page.getByRole('button', { name: 'Send code' }).click();
   await expect.poll(() => posts).toEqual([{ amount: '200', mpesa_ref: 'QWE1234ABC' }]);
 });
+
+test('an unknown fleet number says so instead of asking to retry', async ({ page }) => {
+  await openCompanyPage(page, 'company_manager', '/company-manager/fleet-desk', (path) => {
+    if (path === '/api/fleet/desk/') return { status: 404, body: { error: 'No bus with that fleet number.' } };
+    if (path === '/api/fleet/remittances/') return { body: { remittances: [] } };
+    return undefined;
+  });
+  await page.getByLabel('Fleet number').fill('ZZZ 999');
+  await page.getByRole('button', { name: 'Show day' }).click();
+  await expect(page.getByText('No bus with fleet number ZZZ 999')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+});
