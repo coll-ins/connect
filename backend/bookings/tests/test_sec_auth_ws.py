@@ -1,5 +1,4 @@
 """Breaker: a WebSocket is authorised once, at connect. Revoked access must stop the stream."""
-import datetime as dt
 from decimal import Decimal
 
 from channels.db import database_sync_to_async
@@ -48,9 +47,13 @@ class WebSocketRevocation(TransactionTestCase):
     async def leaks_after(self, comm):
         await get_channel_layer().group_send(f'booking_live_{self.booking.id}',
                                              {'type': 'live.update', 'payload': {'type': 'location', 'driver': {'latitude': -1.2, 'longitude': 36.8}}})
-        got = not await comm.receive_nothing(timeout=0.3)
+        # Closing the socket is the wanted outcome, so only a data frame counts as a leak.
+        leaked = False
+        while not await comm.receive_nothing(timeout=0.3):
+            out = await comm.receive_output()
+            leaked = leaked or out['type'] == 'websocket.send'
         await comm.disconnect()
-        return got
+        return leaked
 
     async def test_stream_stops_after_logout(self):
         client = await database_sync_to_async(self.sess)(self.owner)
