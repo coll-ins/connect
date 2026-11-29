@@ -109,25 +109,30 @@ def _fresh(entry, now):
     return entry.last_fix_at is None or (now - entry.last_fix_at).total_seconds() <= STALE_S
 
 
+def _timer_stop(entry):
+    """When the grace clock stopped counting: STALE_S after the last fix, or when the grace began if later."""
+    stop = entry.last_fix_at + timedelta(seconds=STALE_S)
+    return max(stop, entry.grace_started_at) if entry.grace_started_at else stop
+
+
 def grace_due(entry, now):
     if entry.grace_until is None:
         return False
     if _fresh(entry, now):
         return now >= entry.grace_until
-    # No signal: the timer stopped STALE_S after the last fix.
-    stopped = entry.last_fix_at + timedelta(seconds=STALE_S)
-    return entry.grace_until <= stopped or (now - entry.last_fix_at).total_seconds() >= HARD_DEMOTE_S
+    # No signal: the timer is stopped.
+    return entry.grace_until <= _timer_stop(entry) or (now - entry.last_fix_at).total_seconds() >= HARD_DEMOTE_S
 
 
 def _silent(entry, now):
-    """A present bus whose phone has sent nothing for HARD_DEMOTE_S: it cannot hold a place."""
+    """A bus whose phone has sent nothing for HARD_DEMOTE_S: it cannot hold a top place."""
     return entry.last_fix_at is not None and (now - entry.last_fix_at).total_seconds() >= HARD_DEMOTE_S
 
 
 def grace_left_s(entry, now):
     if entry.grace_until is None:
         return None
-    at = now if _fresh(entry, now) else entry.last_fix_at + timedelta(seconds=STALE_S)
+    at = now if _fresh(entry, now) else _timer_stop(entry)
     return max(0, int((entry.grace_until - at).total_seconds()))
 
 
@@ -245,7 +250,7 @@ class _Round:
         now, radius = self.now, self.stage.radius_m
         if e.grace_until and e.last_fix_at and (fix_at - e.last_fix_at).total_seconds() > STALE_S:
             # The time without signal does not count against the bus.
-            e.grace_until += (fix_at - e.last_fix_at) - timedelta(seconds=STALE_S)
+            e.grace_until += max(fix_at - _timer_stop(e), timedelta(0))
         was_in = e.state == 'present' and e.last_dist_m is not None and e.last_dist_m <= radius + EXIT_MARGIN_M
         prev_dist = e.last_dist_m
         rank = self.rank(e)
@@ -326,6 +331,14 @@ class _Round:
                 self.end(e, 'lapsed', 'lapsed', reason='Reservation ran out')
             elif e.state == 'queued' and grace_due(e, now) or e.state == 'present' and _silent(e, now):
                 self.demote(e)
+        # A reserved bus silent this long cannot be given a grace to count down: release it,
+        # or it would be demoted and re-promoted on every pass and its hold would never run out.
+        while True:
+            stuck = next((e for i, e in enumerate(self.live())
+                          if i < 2 and e.state == 'reserved' and _silent(e, now)), None)
+            if stuck is None:
+                break
+            self.end(stuck, 'lapsed', 'lapsed', reason='No signal for 20 minutes')
         for i, e in enumerate(self.live()):
             if i < 2 and e.state == 'reserved':
                 self.start_grace(e)

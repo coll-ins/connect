@@ -135,3 +135,39 @@ class AdmitKeepsTheLatestFix(QueueWorld, TestCase):
         row = self.admit()
         self.assertTrue(row['no_signal'])
         self.assertIsNone(row['distance_m'])
+
+
+class SilentPhones(QueueWorld, TestCase):
+    def setUp(self):
+        self.make_world()
+
+    def state(self):
+        return (list(StageQueueEntry.objects.order_by('id').values_list('state', 'seq', 'promoted_at', 'grace_until')),
+                QueueEvent.objects.count())
+
+    def test_a_line_of_silent_buses_clears_once_and_stays_put(self):
+        for i in range(4):
+            self.fix(self.bus(), 40, at=i)
+        self.assertTrue(self.advance(at=1500))
+        self.assertEqual(self.line(), [])
+        after = self.state()
+        self.assertFalse(self.advance(at=1500))
+        self.assertEqual(self.state(), after)
+        self.assertEqual(QueueEvent.objects.filter(reason='No signal for 20 minutes').count(), 4)
+
+    def test_a_silent_bus_given_a_grace_late_shows_the_whole_grace_and_loses_none_of_it(self):
+        a, b, c = self.bus(), self.bus(), self.bus()
+        self.fix(a, 40, at=0)
+        self.fix(b, 40, at=1)
+        self.reserve(c, 800, at=2)                        # then c's phone goes quiet
+        self.fix(a, 400, at=599)
+        self.fix(a, 1200, at=600)                         # a leaves; c reaches place 2 with no signal
+        entry = self.entry(c)
+        self.assertEqual(entry.state, 'queued')
+        grace = int((entry.grace_until - entry.grace_started_at).total_seconds())
+        with self.frozen():
+            self.assertEqual(queue.grace_left_s(entry, self.now), grace)
+        self.fix(c, 790, at=700)                          # signal back: the silent 100 s were not counted
+        entry.refresh_from_db()
+        with self.frozen():
+            self.assertAlmostEqual(queue.grace_left_s(entry, self.now), grace, delta=10)
