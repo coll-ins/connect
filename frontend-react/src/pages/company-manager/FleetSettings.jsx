@@ -27,7 +27,8 @@ export default function FleetSettings() {
     setNote('');
     setError('');
     try {
-      const body = { queue_enabled: form.queue_enabled };
+      const body = { queue_enabled: form.queue_enabled, cash_gate_enabled: form.cash_gate_enabled,
+        cash_gate_limit: String(form.cash_gate_limit) };
       NUMBERS.forEach(([key]) => { body[key] = Number(form[key]); });
       setForm(await apiRequest('/fleet/settings/', { method: 'PUT', body, silent: true }));
       setNote('Saved.');
@@ -51,6 +52,20 @@ export default function FleetSettings() {
                 <strong>Run the stage queue from GPS</strong>
                 <small>Buses join the line when they reach a main stage, the front bus is alerted when it is its turn, and operators see the line live.</small>
               </span>
+            </label>
+            <label className="qs-switch">
+              <input type="checkbox" checked={form.cash_gate_enabled}
+                onChange={(e) => setForm({ ...form, cash_gate_enabled: e.target.checked })} />
+              <span>
+                <strong>Hold buses with unremitted cash out of the queue</strong>
+                <small>A bus that owes more than the limit cannot join the line until you confirm its remittance. An operator can still admit it, and the override is logged.</small>
+              </span>
+            </label>
+            <label className="qs-field qs-route">
+              <span>Cash limit per bus (KES)</span>
+              <input className="input" inputMode="decimal" required value={form.cash_gate_limit}
+                onChange={(e) => setForm({ ...form, cash_gate_limit: e.target.value })} aria-describedby="cash-limit-help" />
+              <small id="cash-limit-help">Declared cash minus confirmed remittances above this blocks the queue. Only applies when the box above is ticked.</small>
             </label>
             <div className="qs-grid">
               {NUMBERS.map(([key, label, min, max, help]) => (

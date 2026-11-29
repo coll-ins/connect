@@ -26,6 +26,7 @@ import { formatMoney } from '../../utils/money';
 import { asList } from '../company-manager/companyData';
 import './CompanyAuditorDashboard.css';
 import { DRIVER_LABEL } from '../../utils/roleLabels';
+import FleetDesk from '../company-manager/FleetDesk';
 
 const money = formatMoney;
 
@@ -68,6 +69,7 @@ const sidebar = [
   { label: 'Bookings', path: '/company-auditor/bookings', icon: BookOpen },
   { label: 'Passengers', path: '/company-auditor/passengers', icon: UserRound },
   { label: 'Incidents', path: '/company-auditor/incidents', icon: AlertTriangle },
+  { label: 'Fleet desk', path: '/company-auditor/fleet-desk', icon: Bus },
   { label: 'Reports', path: '/company-auditor/reports', icon: FileText },
 ];
 
@@ -1017,7 +1019,7 @@ export default function CompanyAuditorDashboard() {
     }
 
     // Search and incidents load their own data.
-    if (status !== 'ready' && !['search', 'incidents'].includes(section)) {
+    if (status !== 'ready' && !['search', 'incidents', 'fleet-desk'].includes(section)) {
       return (
         <AsyncPanel
           status={status}
@@ -1053,6 +1055,9 @@ export default function CompanyAuditorDashboard() {
 
       case 'incidents':
         return <Incidents />;
+
+      case 'fleet-desk':
+        return <FleetDesk readOnly />;
 
       case 'reports':
         return (

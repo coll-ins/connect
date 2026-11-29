@@ -143,3 +143,154 @@ class RouteTimeBand(models.Model):
             models.CheckConstraint(condition=Q(max_wait_min__gte=1, max_wait_min__lte=240),
                                    name='fleet_band_wait_1_240'),
         ]
+
+
+# ------------------------------------------------------------------ cash
+
+class Immutable(models.Model):
+    """Ledger rows are written once. A correction is a new row that supersedes the old one."""
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError(f'{type(self).__name__} rows cannot be edited; add a correcting row.')
+        super().save(*args, **kwargs)
+
+
+class ShiftCashEntry(Immutable):
+    """Seats the conductor counted on a trip, priced at the fare in force when counted."""
+
+    shift = models.ForeignKey(BusShift, on_delete=models.CASCADE, related_name='cash_entries')
+    trip = models.ForeignKey('companies.Trip', on_delete=models.CASCADE, related_name='cash_entries')
+    seats = models.PositiveSmallIntegerField()
+    # Both or neither: the stop pair these seats travel between. Neither = the route price.
+    from_stage = models.ForeignKey('companies.PickupStage', null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name='+')
+    to_stage = models.ForeignKey('companies.PickupStage', null=True, blank=True,
+                                 on_delete=models.SET_NULL, related_name='+')
+    fare = models.DecimalField(max_digits=10, decimal_places=2)
+    supersedes = models.OneToOneField('self', null=True, blank=True, on_delete=models.SET_NULL,
+                                      related_name='superseded_by')
+    counted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name='+')
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        indexes = [models.Index(fields=['trip'], name='fleet_cashentry_trip')]
+        constraints = [
+            models.CheckConstraint(condition=Q(seats__gte=1, seats__lte=60), name='fleet_cashentry_seats_1_60'),
+            models.CheckConstraint(condition=Q(fare__gte=0), name='fleet_cashentry_fare_gte_0'),
+            models.CheckConstraint(
+                condition=Q(from_stage__isnull=True, to_stage__isnull=True)
+                | Q(from_stage__isnull=False, to_stage__isnull=False),
+                name='fleet_cashentry_stops_both_or_none'),
+        ]
+
+
+class ShiftDeclaration(Immutable):
+    """The cash a conductor says they hold for a shift. Re-declaring adds a row."""
+
+    shift = models.ForeignKey(BusShift, on_delete=models.CASCADE, related_name='declarations')
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    supersedes = models.OneToOneField('self', null=True, blank=True, on_delete=models.SET_NULL,
+                                      related_name='superseded_by')
+    declared_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                    on_delete=models.SET_NULL, related_name='+')
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(amount__gte=0), name='fleet_declaration_gte_0')]
+
+
+class CashRemittance(models.Model):
+    """Cash handed to the company. claimed = the conductor sent M-Pesa and gave the code;
+    confirmed = the manager saw the money. Only confirmed rows reduce what a bus owes."""
+
+    STATUSES = [('claimed', 'Claimed'), ('confirmed', 'Confirmed'), ('rejected', 'Rejected')]
+
+    company = models.ForeignKey('companies.Company', on_delete=models.CASCADE, related_name='cash_remittances')
+    bus = models.ForeignKey('buses.Bus', on_delete=models.CASCADE, related_name='cash_remittances')
+    driver = models.ForeignKey('drivers.Driver', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    mpesa_ref = models.CharField(max_length=10, blank=True, default='')
+    status = models.CharField(max_length=10, choices=STATUSES, default='claimed')
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name='+')
+    created_at = models.DateTimeField(default=timezone.now)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['bus', 'status'], name='fleet_remit_bus_status')]
+        constraints = [
+            models.UniqueConstraint(fields=['company', 'mpesa_ref'], condition=~Q(mpesa_ref=''),
+                                    name='fleet_remit_ref_once_per_company'),
+            models.CheckConstraint(condition=Q(amount__gt=0), name='fleet_remit_amount_gt_0'),
+        ]
+
+
+class BusCashBalance(models.Model):
+    """What a bus has declared and what the manager has confirmed, kept in step with the
+    ledgers by F() updates in the same transaction so the queue gate reads one row."""
+
+    bus = models.OneToOneField('buses.Bus', on_delete=models.CASCADE, related_name='cash_balance')
+    declared_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    confirmed_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+
+    @property
+    def outstanding(self):
+        return self.declared_total - self.confirmed_total
+
+
+class CashSpotCheck(Immutable):
+    """An operator counted the seats themselves. It never changes the conductor's count or any money."""
+
+    trip = models.ForeignKey('companies.Trip', on_delete=models.CASCADE, related_name='cash_spot_checks')
+    counted = models.PositiveSmallIntegerField()
+    # The conductor's count when this was taken; null = not counted yet.
+    system_expected = models.PositiveSmallIntegerField(null=True, blank=True)
+    note = models.CharField(max_length=200, blank=True, default='')
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                              on_delete=models.SET_NULL, related_name='+')
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        indexes = [models.Index(fields=['trip', 'created_at'], name='fleet_spot_trip_created')]
+        constraints = [
+            models.CheckConstraint(condition=Q(counted__gte=1, counted__lte=60), name='fleet_spot_counted_1_60'),
+            # A count that disagrees with the conductor's must say why.
+            models.CheckConstraint(condition=Q(system_expected__isnull=False, system_expected=F('counted')) | ~Q(note=''),
+                                   name='fleet_spot_mismatch_has_note'),
+        ]
+
+
+class RouteStopFare(models.Model):
+    """Cash fare between two stops. It prices cash seats only: online prices stay route.price."""
+
+    route = models.ForeignKey('companies.Route', on_delete=models.CASCADE, related_name='stop_fares')
+    from_stage = models.ForeignKey('companies.PickupStage', on_delete=models.CASCADE, related_name='+')
+    to_stage = models.ForeignKey('companies.PickupStage', on_delete=models.CASCADE, related_name='+')
+    fare = models.DecimalField(max_digits=10, decimal_places=2)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['route', 'from_stage', 'to_stage'], name='fleet_stopfare_pair_once'),
+            models.CheckConstraint(condition=Q(fare__gt=0), name='fleet_stopfare_gt_0'),
+            models.CheckConstraint(condition=~Q(from_stage=F('to_stage')), name='fleet_stopfare_two_stops'),
+        ]
+
+
+class FareChange(Immutable):
+    """Who set or removed a stop fare, and what it was."""
+
+    route = models.ForeignKey('companies.Route', on_delete=models.CASCADE, related_name='fare_changes')
+    from_stage = models.ForeignKey('companies.PickupStage', null=True, on_delete=models.SET_NULL, related_name='+')
+    to_stage = models.ForeignKey('companies.PickupStage', null=True, on_delete=models.SET_NULL, related_name='+')
+    old_fare = models.DecimalField(max_digits=10, decimal_places=2, null=True)
+    new_fare = models.DecimalField(max_digits=10, decimal_places=2, null=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        indexes = [models.Index(fields=['route', 'created_at'], name='fleet_farechange_route')]

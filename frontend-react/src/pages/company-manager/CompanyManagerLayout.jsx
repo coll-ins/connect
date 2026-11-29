@@ -19,6 +19,7 @@ import {
   Users,
   WalletCards,
   LogOut,
+  Landmark,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import './CompanyManagerLayout.css';
@@ -41,6 +42,7 @@ const nav = [
   { label: 'Pricing', path: '/company-manager/pricing', icon: WalletCards },
   { label: 'Revenue', path: '/company-manager/revenue', icon: BarChart3 },
   { label: 'Bus & stage codes', path: '/company-manager/fleet-qr', icon: QrCode },
+  { label: 'Fleet desk', path: '/company-manager/fleet-desk', icon: Landmark },
   { label: 'Stage queue', path: '/company-manager/stage-queue', icon: ListOrdered },
   { label: 'Queue setup', path: '/company-manager/queue-setup', icon: SlidersHorizontal },
   { label: 'Settings', path: '/company-manager/settings', icon: Settings },

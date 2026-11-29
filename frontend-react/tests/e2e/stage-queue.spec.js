@@ -115,6 +115,6 @@ test('manager queue setup saves the switch and a time band', async ({ page }) =>
   await page.getByRole('button', { name: 'Add band' }).click();
   await page.getByRole('button', { name: 'Save time bands' }).click();
   await expect.poll(() => puts.length).toBe(2);
-  expect(puts[0]).toEqual(['settings', { queue_enabled: true, reserve_km: 10, reserve_hold_minutes: 20, grace_min_minutes: 3, grace_max_minutes: 15 }]);
+  expect(puts[0]).toEqual(['settings', { queue_enabled: true, cash_gate_enabled: false, cash_gate_limit: '0.00', reserve_km: 10, reserve_hold_minutes: 20, grace_min_minutes: 3, grace_max_minutes: 15 }]);
   expect(puts[1][1].bands).toEqual([{ days: 31, start: '06:00', end: '09:30', target_gap_min: 5, min_load_pct: 80, max_wait_min: 15 }]);
 });

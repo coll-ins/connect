@@ -22,6 +22,7 @@ from charters.models import CharterRequest
 from companies.models import Company, PickupStage, Route, Trip, TripSchedule
 from deliveries.models import Parcel
 from drivers.models import Driver
+from fleet.models import CashRemittance
 
 User = get_user_model()
 
@@ -99,6 +100,10 @@ CLASSIFICATION = {
     'fleet:public-bus': PUBLIC, 'fleet:public-stage': PUBLIC,
     'fleet:queue-stages': COMPANY, 'fleet:stage-board': COMPANY, 'fleet:stage-override': COMPANY,
     'fleet:settings': COMPANY, 'fleet:time-bands': COMPANY,
+    'fleet:route-fares': COMPANY, 'fleet:remittances': COMPANY, 'fleet:remit-mark-received': COMPANY,
+    'fleet:remit-confirm': COMPANY, 'fleet:remit-reject': COMPANY, 'fleet:spot-check': COMPANY,
+    'fleet:desk': COMPANY, 'fleet:my-cash': OWN, 'fleet:shift-count': OWN, 'fleet:shift-close': OWN,
+    'fleet:remit': OWN,
     'fleet:my-queue': OWN, 'fleet:queue-reserve': OWN, 'fleet:queue-leave': OWN, 'fleet:queue-ack': OWN,
 }
 
@@ -166,6 +171,8 @@ class MatrixBase(TestCase):
             trip=self.trip_b, incident_type='breakdown', description='ZZB engine fire')
         self.bus_b = Bus.objects.create(
             company=self.b, registration_number='ZZB-REG-1', bus_number='ZZB-9', capacity=14)
+        self.remit_b = CashRemittance.objects.create(
+            company=self.b, bus=self.bus_b, amount=Decimal('500'), mpesa_ref='ZZBREF0001')
         self.parcel_b = Parcel.objects.create(
             sender=self.pax_b, trip=self.trip_b, pickup_stage=self.stage_b, dropoff_stage=self.stage_b2,
             description='ZZB parcel', size='small', receiver_name='ZZB Receiver',
@@ -201,6 +208,7 @@ class MatrixBase(TestCase):
             list(Trip.objects.filter(route=self.route_b).values()),
             list(Booking.objects.filter(route=self.route_b).values()),
             list(Bus.objects.filter(company=self.b).values()),
+            list(CashRemittance.objects.filter(company=self.b).values()),
             list(Parcel.objects.filter(pk=self.parcel_b.pk).values()),
             list(CharterRequest.objects.filter(company=self.b).values()),
             list(TripSchedule.objects.filter(route=self.route_b).values()),
@@ -264,6 +272,9 @@ class IdEndpointIsolationTests(MatrixBase):
             ('fleet:stage-board', {'stage_id': b.stage_b.id}, ('get',)),
             ('fleet:stage-override', {'stage_id': b.stage_b.id}, ('post',)),
             ('fleet:time-bands', {'route_id': b.route_b.id}, ('get', 'put')),
+            ('fleet:route-fares', {'route_id': b.route_b.id}, ('get', 'put')),
+            ('fleet:remit-confirm', {'remittance_id': b.remit_b.id}, ('post',)),
+            ('fleet:remit-reject', {'remittance_id': b.remit_b.id}, ('post',)),
         ]
 
     def call(self, client, method, url):
@@ -300,7 +311,7 @@ class ListEndpointIsolationTests(MatrixBase):
         'buses:bus-list', 'deliveries:driver-parcels', 'deliveries:company-parcels',
         'deliveries:route-rates', 'charters:charter-company', 'charters:charter-driver',
         'charters:charter-list-create', 'deliveries:parcel-list-create',
-        'bookings:passenger-records', 'bookings:get-my-bookings',
+        'bookings:passenger-records', 'bookings:get-my-bookings', 'fleet:remittances',
     )
 
     def test_list_endpoints_show_company_a_staff_no_company_b_rows(self):

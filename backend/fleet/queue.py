@@ -21,6 +21,7 @@ from bookings.departure import _metres
 from companies.models import Company, PickupStage
 from drivers.models import Driver
 
+from . import cash
 from .models import LIVE, BusShift, CompanyFleetSettings, QueueEvent, RouteTimeBand, StageQueueEntry
 
 logger = logging.getLogger(__name__)
@@ -491,6 +492,11 @@ def _arrive(settings, driver, lat, lng, prev, fix_at, now):
         return
     if not _arrived(main, prev, fix_at):
         return
+    blocked = cash.gate(settings, driver.bus_id)
+    if blocked:
+        QueueEvent.objects.create(stage=main, bus_id=driver.bus_id, kind='blocked_cash',
+                                  reason=f'KES {blocked["outstanding"]} unremitted, limit KES {blocked["limit"]}')
+        return
     dist = _metres(lat, lng, float(main.latitude), float(main.longitude))
     try:
         with transaction.atomic():
@@ -571,6 +577,9 @@ def reserve(settings, driver, stage, actor):
     now = timezone.now()
     if driver.bus_id is None:
         raise QueueError('Link this conductor to a bus first.')
+    blocked = cash.gate(settings, driver.bus_id)
+    if blocked:
+        raise QueueError(cash.gate_message(blocked))
     if (driver.latitude is None or driver.location_updated_at is None
             or (now - driver.location_updated_at).total_seconds() > STALE_S):
         raise QueueError('Turn on GPS so the stage can see where the bus is.')
@@ -651,6 +660,10 @@ def override(settings, stage, actor, action, reason, entry_id=None, bus_id=None,
                     raise QueueError(f'Link a conductor to bus {bus.bus_number} first.')
                 if position is not None and position > len(live) + 1:
                     raise QueueError(f'Choose a place from 1 to {len(live) + 1}.', 400)
+                blocked = cash.gate(settings, bus.pk)
+                if blocked:  # an operator may admit anyway; the log says so
+                    reason = (f'{reason[:120]} | cash gate overridden: KES {blocked["outstanding"]} '
+                              f'unremitted, limit KES {blocked["limit"]}')
                 e = rnd.add(bus.pk, driver.pk, 'present', position=position)
                 rnd.event('override_admit', e, reason=reason, to_rank=rnd.rank(e), actor=actor)
                 rnd.settle()
@@ -790,7 +803,10 @@ def conductor_status(settings, driver, now=None):
         item.update(stage={'id': entry.stage_id, 'name': entry.stage.name},
                     needs_ack=bool(entry.promoted_at and entry.acked_at is None))
         out['entry'] = item
-    elif driver.latitude is not None:
+    else:
+        blocked = cash.gate(settings, driver.bus_id)
+        out['cash_block'] = cash.gate_message(blocked) if blocked else None
+    if entry is None and driver.latitude is not None:
         limit = settings.reserve_km * 1000
         for s in PickupStage.objects.filter(route__company_id=driver.company_id, is_active=True,
                                             stage_type='main').select_related('route'):

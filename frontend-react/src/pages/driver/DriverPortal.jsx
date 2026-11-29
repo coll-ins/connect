@@ -22,6 +22,7 @@ import "./DriverPortal.css";
 import SeatMap from "../../components/SeatMap";
 import { DRIVER_LABEL } from '../../utils/roleLabels';
 import QueueAlert from "./QueueAlert";
+import ConductorCash from "./ConductorCash";
 
 const SERVICE_TIME_ZONE = "Africa/Nairobi";
 
@@ -32,6 +33,7 @@ const nav = [
   ["/driver/location", "Live location", MapPin],
   ["/driver/boarding", "Pickup manifest", CheckCircle2],
   ["/driver/jobs", "Parcels & hires", Package],
+  ["/driver/cash", "Cash", Banknote],
   ["/driver/profile", "Profile", User],
 ];
 
@@ -42,6 +44,7 @@ const PAGE_DESCRIPTIONS = {
   "Live location": "Share your position so passengers can see the bus coming.",
   "Pickup manifest": "Passengers still to collect on the current trip, in stage order.",
   "Parcels & hires": "Parcels to carry and whole-bus hires assigned to you.",
+  Cash: "Count seats, declare the cash you hold and remit it to your company.",
   Profile: "Your account and the company you drive for.",
 };
 
@@ -51,6 +54,7 @@ function pageTitle(path) {
   if (path.startsWith("/driver/location")) return "Live location";
   if (path.startsWith("/driver/boarding")) return "Pickup manifest";
   if (path.startsWith("/driver/jobs")) return "Parcels & hires";
+  if (path.startsWith("/driver/cash")) return "Cash";
   if (path.startsWith("/driver/profile")) return "Profile";
   return "Overview";
 }
@@ -985,6 +989,8 @@ export default function DriverPortal() {
           )}
 
           {/* PROFILE */}
+          {active === "/driver/cash" && <ConductorCash />}
+
           {active === "/driver/profile" && (
             <section className="driver-panel">
 

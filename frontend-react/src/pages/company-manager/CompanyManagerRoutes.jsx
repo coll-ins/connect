@@ -5,6 +5,8 @@ import CompanyManagerSection from './CompanyManagerSection';
 import { ManagerParcels, ManagerCharters } from './ManagerServices';
 import FleetQr from './FleetQr';
 import FleetSettings from './FleetSettings';
+import FleetDesk from './FleetDesk';
+import FareTable from './FareTable';
 import TimeBands from './TimeBands';
 import StageBoard from '../company-operator/StageBoard';
 import RoutePlanner from './RoutePlanner';
@@ -73,8 +75,9 @@ export default function CompanyManagerRoutes() {
         <Route path="parcels" element={<ManagerParcels />} />
         <Route path="route-planner" element={<RoutePlanner />} />
         <Route path="fleet-qr" element={<FleetQr />} />
+        <Route path="fleet-desk" element={<FleetDesk />} />
         <Route path="stage-queue" element={<div className="manager-queue-page"><StageBoard /></div>} />
-        <Route path="queue-setup" element={<div className="manager-queue-page"><FleetSettings /><TimeBands /></div>} />
+        <Route path="queue-setup" element={<div className="manager-queue-page"><FleetSettings /><TimeBands /><FareTable /></div>} />
 
         <Route path="charters" element={<ManagerCharters />} />
 

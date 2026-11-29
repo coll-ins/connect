@@ -108,6 +108,7 @@ function DriverRoutes() {
         <Route path="location" element={<DriverLiveLocation />} />
         <Route path="boarding" element={<DriverPortal />} />
         <Route path="jobs" element={<DriverPortal />} />
+        <Route path="cash" element={<DriverPortal />} />
         <Route path="profile" element={<DriverPortal />} />
         <Route path="*" element={<Navigate to="/driver" replace />} />
       </Routes>

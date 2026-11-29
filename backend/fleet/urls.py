@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import cash_views, views
 
 app_name = 'fleet'
 
@@ -19,4 +19,15 @@ urlpatterns = [
     path('queue/ack/', views.my_queue_action, {'action': 'ack'}, name='queue-ack'),
     path('settings/', views.fleet_settings, name='settings'),
     path('routes/<int:route_id>/time-bands/', views.route_time_bands, name='time-bands'),
+    path('routes/<int:route_id>/fares/', cash_views.route_fares, name='route-fares'),
+    path('shift/', cash_views.my_cash, name='my-cash'),
+    path('shift/count/', cash_views.shift_count, name='shift-count'),
+    path('shift/close/', cash_views.shift_close, name='shift-close'),
+    path('remit/', cash_views.remit, name='remit'),
+    path('remittances/', cash_views.remittances, name='remittances'),
+    path('remittance/mark-received/', cash_views.mark_received, name='remit-mark-received'),
+    path('remittance/<int:remittance_id>/confirm/', cash_views.remittance_confirm, name='remit-confirm'),
+    path('remittance/<int:remittance_id>/reject/', cash_views.remittance_reject, name='remit-reject'),
+    path('spot-check/', cash_views.spot_check, name='spot-check'),
+    path('desk/', cash_views.fleet_desk, name='desk'),
 ]
