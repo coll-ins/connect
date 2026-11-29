@@ -34,7 +34,7 @@ INBOUND = 'inbound-secret'   # called by a machine with a signature or secret
 
 CLASSIFICATION = {
     'root': PUBLIC, 'health-check': PUBLIC, 'users:csrf-token': PUBLIC,
-    'users:user-api-root': PUBLIC, 'users:signup': PUBLIC, 'users:register': PUBLIC,
+    'users:user-api-root': PUBLIC, 'users:signup': PUBLIC, 'users:signup-code': PUBLIC, 'users:register': PUBLIC,
     'users:login': PUBLIC, 'users:admin-signup': PUBLIC,
     'get_companies': PUBLIC, 'get_routes': PUBLIC, 'get_company_routes': PUBLIC,
     'get_trips': PUBLIC, 'get_company_trips': PUBLIC, 'get_trip_details': PUBLIC,

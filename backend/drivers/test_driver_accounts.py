@@ -38,8 +38,8 @@ class DriverAccounts(APITestCase):
         self.assertEqual(self.c.patch(url, {'is_active': False}, format='json').status_code, 200)
         login.refresh_from_db()
         self.assertFalse(login.is_active)
-        self.assertEqual(self.c.patch(url, {'password': 'Evil-pass-99x'}, format='json').status_code, 400)
-        self.assertEqual(self.c.delete(url).status_code, 400)
+        self.assertEqual(self.c.patch(url, {'password': 'Evil-pass-99x'}, format='json').status_code, 403)
+        self.assertEqual(self.c.delete(url).status_code, 403)
         self.assertEqual(self.c.patch(f'/api/users/company-staff/{foreign.id}/', {'is_active': False}, format='json').status_code, 403)
 
     def test_unused_passenger_account_does_not_block_hiring(self):

@@ -729,7 +729,7 @@ def company_staff_detail(request, staff_id):
         # Phone and removal belong to the driver record (/api/drivers/).
         return Response(
             {'error': 'A driver account can only be switched on or off here.'},
-            status=status.HTTP_400_BAD_REQUEST
+            status=status.HTTP_403_FORBIDDEN
         )
 
     if not user.is_superuser:
