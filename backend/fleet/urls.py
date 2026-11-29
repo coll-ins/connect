@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import cash_views, views
+from . import cash_views, platform_views, views
 
 app_name = 'fleet'
 
@@ -30,4 +30,10 @@ urlpatterns = [
     path('remittance/<int:remittance_id>/reject/', cash_views.remittance_reject, name='remit-reject'),
     path('spot-check/', cash_views.spot_check, name='spot-check'),
     path('desk/', cash_views.fleet_desk, name='desk'),
+    path('platform/c2b/', platform_views.c2b_list, name='c2b-list'),
+    path('platform/c2b/buses/', platform_views.c2b_buses, name='c2b-buses'),
+    path('platform/c2b/<int:receipt_id>/assign/', platform_views.c2b_assign, name='c2b-assign'),
+    path('platform/ussd-refunds/', platform_views.ussd_refunds, name='ussd-refunds'),
+    path('platform/ussd-refunds/<int:payment_id>/refunded/', platform_views.ussd_refunded, name='ussd-refunded'),
+    path('platform/c2b/<int:receipt_id>/resolve/', platform_views.c2b_resolve, name='c2b-resolve'),
 ]

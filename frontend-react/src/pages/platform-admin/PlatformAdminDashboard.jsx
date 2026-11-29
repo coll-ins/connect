@@ -41,6 +41,7 @@ import { deriveStatus } from '../../utils/loadStatus';
 import { formatMoney } from '../../utils/money';
 import { DRIVER_LABEL, DRIVERS_LABEL } from '../../utils/roleLabels';
 import { humanLabel } from '../../utils/labels';
+import PaybillReview from './PaybillReview';
 
 const money = formatMoney;
 
@@ -1303,6 +1304,10 @@ function PlatformShell({ logout, children }) {
 
           <p className="pa-nav-label">System</p>
 
+          <SideLink to="/platform-admin/paybill" onClick={closeMobile} icon={DollarSign}>
+            Paybill payments
+          </SideLink>
+
           <SideLink to="/platform-admin/issues" onClick={closeMobile} icon={AlertTriangle}>
             Issues
           </SideLink>
@@ -1879,6 +1884,7 @@ export default function PlatformAdminDashboard() {
     users: 'Users',
     reports: 'Reports',
     revenue: 'Revenue',
+    paybill: 'Paybill payments',
     issues: 'System issues',
     'system-tests': 'System tests',
     settings: 'Platform settings',
@@ -3933,6 +3939,8 @@ export default function PlatformAdminDashboard() {
             </div>
           </section>
         )}
+
+        {section === 'paybill' && <PaybillReview />}
 
         {section === 'issues' && (
           <section>

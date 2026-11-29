@@ -20,6 +20,7 @@ grep -qE '^20[[:space:]]+(\*[[:space:]]+){4}.*generate_scheduled_trips' connect.
 need connect.cron 'backup.sh'
 grep -q '^\*/5 .*process_unapplied' connect.cron && echo "ok   connect.cron: process_unapplied scheduled" || { echo "MISSING in connect.cron: scheduled process_unapplied"; fail=1; }
 grep -q '^\*/5 .*advance_stage_queues' connect.cron && echo "ok   connect.cron: advance_stage_queues scheduled" || { echo "MISSING in connect.cron: scheduled advance_stage_queues"; fail=1; }
+grep -q '^\*/2 .*settle_ussd_payments' connect.cron && echo "ok   connect.cron: settle_ussd_payments scheduled" || { echo "MISSING in connect.cron: scheduled settle_ussd_payments"; fail=1; }
 need run_cmd.sh 'flock'
 need smoke_test.sh 'ALL PASS'
 need smoke_test.sh 'unsigned refund webhook refused'

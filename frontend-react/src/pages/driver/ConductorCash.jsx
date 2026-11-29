@@ -107,7 +107,16 @@ export default function ConductorCash() {
             </form>
           </section>
           <section aria-labelledby="cc-remit"><h2 id="cc-remit">Remit by M-Pesa</h2>
-            <p className="cc-lead">Send the money to your company, write <strong>{data.pay_reference}</strong> as the reference, then enter the M-Pesa code you received.</p>
+            {data.paybill ? (<>
+              <p className="cc-lead">Pay the cash in by M-Pesa Paybill. The account is your fleet number, so the payment finds your bus.</p>
+              <dl className="cc-paybill">
+                <div><dt>Business number</dt><dd>{data.paybill.paybill}</dd></div>
+                <div><dt>Account number</dt><dd>{data.paybill.account}</dd></div>
+              </dl>
+              <p className="cc-lead">If it does not show under your payments in a few minutes, enter the M-Pesa code you received.</p>
+            </>) : (
+              <p className="cc-lead">Send the money to your company, write <strong>{data.pay_reference}</strong> as the reference, then enter the M-Pesa code you received.</p>
+            )}
             <form className="cc-form" onSubmit={sendRemit}>
               <label className="cc-field"><span>Amount sent (KES)</span>
                 <input className="input" inputMode="decimal" value={remit.amount} onChange={(e) => setRemit({ ...remit, amount: e.target.value })} required /></label>

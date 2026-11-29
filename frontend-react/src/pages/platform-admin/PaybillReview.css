@@ -1,0 +1,43 @@
+/* Space between groups is larger than inside them. */
+.pb-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 48px; }
+.pb { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; color: var(--text); }
+.pb h2 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
+.pb-note { margin: 0; max-width: 65ch; color: var(--text-2); font-size: 14px; }
+.pb-error { margin: 8px 0 0; color: var(--danger-text); font-weight: 600; }
+.pb-empty { margin: 0; padding: 24px; border: 1px dashed var(--border); border-radius: var(--radius-card); color: var(--text-2); }
+.pb-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.pb .btn { min-height: 44px; }
+.pb-filter[aria-pressed='true'] { border-color: var(--primary); }
+.pb-count { margin-left: 4px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.pb-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-card); }
+.pb-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pb-table th, .pb-table td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+.pb-table th { color: var(--text-2); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.pb-status small { display: block; max-width: 36ch; margin-top: 4px; color: var(--text-3); font-size: 12px; }
+.pb-state { font-size: 14px; color: var(--text-2); text-transform: capitalize; }
+.pb-claimed { color: var(--primary-text); }
+.pb-conflict, .pb-ambiguous { color: var(--danger-text); }
+.pb-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pb-more { justify-self: start; }
+.pb-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 16px 0; }
+.pb-field { display: grid; gap: 4px; margin-bottom: 12px; }
+.pb-field > span { font-size: 14px; font-weight: 600; color: var(--text-2); }
+.pb-row .pb-field { margin-bottom: 0; }
+.pb-buses { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; border: 0; }
+.pb-buses legend { margin-bottom: 8px; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.pb-bus { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); }
+.pb-bus:has(input:checked) { border-color: var(--primary); }
+
+/* Under 600px each payment is a card; every figure keeps its label. */
+@media (max-width: 599px) {
+  .pb-table-wrap { overflow: visible; border: 0; }
+  .pb-table, .pb-table tbody { display: grid; gap: 12px; }
+  .pb-table thead { display: none; }
+  .pb-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+  .pb-table th, .pb-table td { padding: 0; border: 0; min-width: 0; }
+  .pb-table td[data-label]::before { content: attr(data-label); display: block; color: var(--text-2); font-size: 12px; }
+  .pb-table .pb-status, .pb-table .pb-act { grid-column: 1 / -1; }
+  .pb-table .pb-act .btn { flex: 1 1 auto; }
+}
+.pb-table td small { display: block; color: var(--text-3); font-size: 12px; }

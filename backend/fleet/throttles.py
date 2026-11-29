@@ -9,3 +9,11 @@ class FleetPublicThrottle(SimpleRateThrottle):
 
     def get_cache_key(self, request, view):
         return self.cache_format % {'scope': self.scope, 'ident': self.get_ident(request)}
+
+
+class PlatformReviewThrottle(SimpleRateThrottle):
+    """The platform admin's Paybill review: one bucket per signed-in user."""
+    scope = 'platform_review'
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {'scope': self.scope, 'ident': request.user.pk}

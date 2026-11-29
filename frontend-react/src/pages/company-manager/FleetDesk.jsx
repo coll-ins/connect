@@ -154,7 +154,7 @@ export default function FleetDesk({ readOnly = false }) {
                         <td className="fd-trip"><span className="fd-route" title={t.route}>{t.route}</span>
                           <small>{time(t.departure_at)}, {t.cancelled ? 'cancelled after counting' : t.status}</small></td>
                         <td data-label="Counted">{t.uncounted ? 'Not counted' : t.seats_counted}</td>
-                        <td data-label="Paid in app">{t.seats_paid_app}</td>
+                        <td data-label="Paid in app">{t.seats_paid_app}{t.seats_paid_ussd > 0 && <small>{t.seats_paid_ussd} by USSD</small>}</td>
                         <td data-label="Refunded">{t.seats_refunded}</td>
                         <td data-label="Cash seats">{t.seats_cash ?? '--'}{t.paid_exceeds_count && <small>More paid than counted: recount</small>}
                           {!t.uncounted && t.seats_cash !== t.cash_recorded_seats && <small>{t.cash_recorded_seats} cash recorded in system</small>}</td>
@@ -165,6 +165,19 @@ export default function FleetDesk({ readOnly = false }) {
                 </table>
               </div>
               <p className="fd-note">Stop fares set cash expected only. What passengers pay online is still the route price.</p>
+              {d.trips.some((t) => t.ussd_payments?.length > 0) && (
+                <section aria-labelledby="fd-ussd"><h2 id="fd-ussd">Paid by USSD</h2>
+                  <p className="fd-note">Confirmed by M-Pesa. These seats are already paid, so the conductor is not expected to hold their cash.</p>
+                  <div className="fd-spots">{d.trips.filter((t) => t.ussd_payments?.length > 0).map((t) => (
+                    <div key={t.trip_id} className="fd-spot">
+                      <h3 title={t.route}>{t.route}, {time(t.departure_at)}</h3>
+                      <ul className="fd-list">{t.ussd_payments.map((u) => (
+                        <li key={u.id} className="fd-remit">
+                          <span><strong>{u.seats} {u.seats === 1 ? 'seat' : 'seats'}</strong> {u.from} to {u.to}</span>
+                          <span>{formatMoney(u.fare)} fare, {formatMoney(u.fee)} fee</span>
+                          <small>M-Pesa {u.receipt || 'code not recorded'}, phone ending {u.phone_end}</small>
+                        </li>))}</ul>
+                    </div>))}</div></section>)}
               {d.trips.some((t) => t.spot_checks.length > 0) && (
                 <section aria-labelledby="fd-spot"><h2 id="fd-spot">Spot-checks</h2>
 <div className="fd-spots">{d.trips.filter((t) => t.spot_checks.length > 0).map((t) => (

@@ -117,6 +117,14 @@ def ledger_problems(bus, day):
     for field in ('seats_counted', 'seats_paid_app', 'seats_cash'):
         if t[field] != sum(r[field] for r in rows if not r['uncounted']):
             problems.append(f'{field} is not the sum of the rows')
+    for r in rows:
+        if r['seats_paid_ussd'] != sum(u['seats'] for u in r['ussd_payments']) or r['seats_paid_ussd'] > r['seats_paid_app']:
+            problems.append(f'trip {r["trip_id"]}: USSD seats are not part of the app-paid seats')
+    from fleet.models import UssdPayment
+    raw_ussd = UssdPayment.objects.filter(trip__bus=bus, trip__departure_at__gte=start, trip__departure_at__lt=end,
+                                          status='paid').aggregate(n=Sum('seats'))['n'] or 0
+    if sum(r['seats_paid_ussd'] for r in rows) != raw_ussd:
+        problems.append('USSD seats differ from the paid USSD payments')
     if t['expected_cash'] != sum((r['expected_cash'] for r in rows if not r['uncounted']), D(0)):
         problems.append('expected_cash is not the sum of the rows')
     decl = ShiftDeclaration.objects.filter(shift__bus=bus, shift__opened_at__gte=start, shift__opened_at__lt=end,
@@ -189,6 +197,8 @@ class VarianceTests(CashWorld, TestCase):
         self.assertEqual(D(row['expected_cash']), D('200.00'))
 
     def test_walk_in_cash_is_already_inside_the_count_and_is_not_added_twice(self):
+        # Walk-in closes 2h after a boarding trip's departure: a fixed noon would fail every afternoon.
+        Trip.objects.filter(pk=self.trip.pk).update(departure_at=timezone.now() - timedelta(minutes=5))
         self.book(self.trip, 3, 'digital')
         r = self.api(self.operator).post(f'/api/bookings/walk-in/{self.trip.pk}/',
                                          {'seats': 2, 'phone_number': '0712345678'}, format='json')
@@ -198,7 +208,9 @@ class VarianceTests(CashWorld, TestCase):
         self.assertEqual(row['cash_recorded_seats'], 2)
         self.assertEqual(row['seats_cash'], 2)                 # not 2 walk-in + 2 more
         self.assertEqual(D(row['expected_cash']), D('200.00'))
-        self.count(self.make_trip(hours=1), seats=3)           # an unrecorded cash rider shows as a gap
+        later = self.make_trip(hours=1)
+        Trip.objects.filter(pk=later.pk).update(departure_at=timezone.now() + timedelta(minutes=30))
+        self.count(later, seats=3)                             # an unrecorded cash rider shows as a gap
         self.assertEqual(self.desk()['trips'][1]['cash_recorded_seats'], 0)
 
     def test_more_app_paid_than_counted_is_flagged_and_never_negative(self):
@@ -677,7 +689,7 @@ class DeskTests(CashWorld, TestCase):
             start = time.perf_counter()
             self.desk()
             took = time.perf_counter() - start
-        self.assertLessEqual(len(app_queries(q)), 10, [x['sql'][:90] for x in app_queries(q)])
+        self.assertLessEqual(len(app_queries(q)), 11, [x['sql'][:90] for x in app_queries(q)])  # +1: USSD payments
         self.assertLess(took, 1.0)
 
     def test_desk_query_count_does_not_grow_with_the_day(self):

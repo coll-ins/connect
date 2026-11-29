@@ -6,6 +6,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 */15 * * * * connect /srv/connect/deploy/run_cmd.sh reconcile_refunds
 */5  * * * * connect /srv/connect/deploy/run_cmd.sh process_unapplied
 */5  * * * * connect /srv/connect/deploy/run_cmd.sh advance_stage_queues
+*/2  * * * * connect /srv/connect/deploy/run_cmd.sh settle_ussd_payments
 20   * * * * connect /srv/connect/deploy/run_cmd.sh generate_scheduled_trips
 0    3 * * * connect /srv/connect/deploy/run_cmd.sh send_weekly_operations_reports
 15 2 * * *   connect bash -c 'set -a; . /etc/connect/connect.env; set +a; /srv/connect/deploy/backup.sh >> /var/log/connect/backup.log 2>&1'
@@ -15,3 +16,4 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # advance_stage_queues is only a backstop: GPS fixes and board reads move the stage queues live.
 # close_stale_trips only completes departed trips older than TRIP_AUTO_CLOSE_AFTER_HOURS (default 12);
 # active incidents are excluded, and the job settles remaining bookings before closing.
+# settle_ussd_payments does nothing until DARAJA_ENABLED and USSD_ENABLED; it is the only thing that expires an unanswered push.
