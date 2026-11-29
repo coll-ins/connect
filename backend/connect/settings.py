@@ -356,6 +356,7 @@ REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['delete_account'] = '5/hour'
 REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['bus_reroute'] = '12/minute'
 REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['mpesa_push'] = '10/hour'
 REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['fleet_public'] = '60/minute'
+REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['platform_review'] = '60/minute'
 
 from decimal import Decimal
 PLATFORM_FEE_PER_SEAT = Decimal("30.00")  # KES the platform keeps per seat

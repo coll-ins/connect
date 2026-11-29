@@ -351,7 +351,8 @@ class C2BReceipt(models.Model):
     """One Paybill payment as Safaricom reported it. Stored before anything else is done with
     it, whatever happens next, so a payment is never dropped."""
 
-    STATUSES = [(s, s.title()) for s in ('new', 'confirmed', 'claimed', 'stk', 'unmatched', 'ambiguous', 'conflict')]
+    STATUSES = [(s, s.title()) for s in ('new', 'confirmed', 'claimed', 'stk', 'unmatched', 'ambiguous', 'conflict',
+                                          'resolved')]
 
     trans_id = models.CharField(max_length=10, unique=True)
     amount = models.DecimalField(max_digits=12, decimal_places=2)
@@ -363,9 +364,14 @@ class C2BReceipt(models.Model):
     raw = models.JSONField(default=dict)
     # new = stored, not yet matched; confirmed/claimed = booked as a remittance; stk = the fare of one of
     # our own USSD pushes (Safaricom reports those here too), accounted by its UssdPayment;
-    # unmatched/ambiguous/conflict = needs a person.
+    # unmatched/ambiguous/conflict = needs a person; resolved = a platform admin closed it with a note.
     status = models.CharField(max_length=10, choices=STATUSES, default='new')
     created_at = models.DateTimeField(default=timezone.now)
+    # Who dealt with it by hand (assign to a bus, or resolve), when, and why.
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                    on_delete=models.SET_NULL, related_name='+')
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=200, blank=True, default='')
 
     class Meta:
         indexes = [models.Index(fields=['status', 'created_at'], name='fleet_c2b_status_created')]
