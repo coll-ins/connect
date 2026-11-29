@@ -2213,7 +2213,7 @@
 .company-back-button {
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: var(--radius-control);
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   display: inline-flex;
   align-items: center;
@@ -2982,8 +2982,8 @@
   .company-mobile-menu {
     display: grid;
     place-items: center;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     color: var(--text);
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -3968,7 +3968,7 @@
 }
 
 .company-nav-link {
-  min-height: 43px;
+  min-height: 44px;
   padding: 10px 12px;
   border-radius: var(--radius-card);
   color: var(--text);
@@ -5186,9 +5186,9 @@
   }
 
   .company-mobile-menu {
-    width: 40px;
-    height: 40px;
-    flex: 0 0 40px;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
   }
 
   .company-topbar-title {
@@ -5203,7 +5203,7 @@
   }
 
   .company-logout {
-    width: 40px;
+    width: 44px;
     padding: 0;
   }
 
@@ -5604,7 +5604,7 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .topbar-icon-button::after {
   content: "";
   position: absolute;
-  inset: -6px;
+  inset: -8px;
 }
 /* Keyboard focus ring for the pickup stage buttons, stated on the control itself so the
    order of the production CSS bundle cannot remove it. */
