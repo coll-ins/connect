@@ -443,6 +443,41 @@ WALLET_WITHDRAW_MAX_KES = _env_number('WALLET_WITHDRAW_MAX_KES', 20000)
 WALLET_WITHDRAW_DAILY_LIMIT_KES = _env_number('WALLET_WITHDRAW_DAILY_LIMIT_KES', 30000)
 
 
+# --- pay by fleet number: Daraja (M-Pesa) STK push + C2B Paybill, and Africa's Talking USSD.
+# Everything is off until switched on; with the flags off the endpoints answer 404. Every credential is env only. ---
+def _env_networks(name):
+    import ipaddress
+    nets = []
+    for part in os.getenv(name, '').split(','):
+        if part.strip():
+            try:
+                nets.append(str(ipaddress.ip_network(part.strip(), strict=False)))
+            except ValueError:
+                raise ValueError(f'CRITICAL: {name} must be comma-separated IP addresses or CIDRs, got {part.strip()!r}.') from None
+    return nets
+
+
+DARAJA_ENABLED = _env_flag('DARAJA_ENABLED')
+USSD_ENABLED = _env_flag('USSD_ENABLED')
+DARAJA_ENV = os.getenv('DARAJA_ENV', 'sandbox').strip().lower()
+DARAJA_TRANSACTION_TYPE = os.getenv('DARAJA_TRANSACTION_TYPE', 'CustomerPayBillOnline').strip()
+if DARAJA_ENV not in ('sandbox', 'production'):
+    raise ValueError(f'CRITICAL: DARAJA_ENV must be sandbox or production, got {DARAJA_ENV!r}.')
+if DARAJA_TRANSACTION_TYPE not in ('CustomerPayBillOnline', 'CustomerBuyGoodsOnline'):
+    raise ValueError('CRITICAL: DARAJA_TRANSACTION_TYPE must be CustomerPayBillOnline or CustomerBuyGoodsOnline.')
+DARAJA_CONSUMER_KEY = os.getenv('DARAJA_CONSUMER_KEY', '').strip()
+DARAJA_CONSUMER_SECRET = os.getenv('DARAJA_CONSUMER_SECRET', '').strip()
+DARAJA_SHORTCODE = os.getenv('DARAJA_SHORTCODE', '').strip()
+DARAJA_PASSKEY = os.getenv('DARAJA_PASSKEY', '').strip()
+DARAJA_PARTY_B = os.getenv('DARAJA_PARTY_B', '').strip() or DARAJA_SHORTCODE
+DARAJA_CALLBACK_BASE = os.getenv('DARAJA_CALLBACK_BASE', '').strip().rstrip('/')
+DARAJA_CALLBACK_TOKEN = os.getenv('DARAJA_CALLBACK_TOKEN', '').strip()
+DARAJA_CALLBACK_IPS = _env_networks('DARAJA_CALLBACK_IPS')
+USSD_CALLBACK_TOKEN = os.getenv('USSD_CALLBACK_TOKEN', '').strip()
+AT_CALLBACK_IPS = _env_networks('AT_CALLBACK_IPS')
+USSD_FEE_PER_SEAT = _env_number('USSD_FEE_PER_SEAT', Decimal('30'), Decimal)
+
+
 # --- Production hardening (active only when DEBUG is off) ---
 if not DEBUG:
     if len(SECRET_KEY or '') < 50 or SECRET_KEY.startswith('django-insecure-'):
@@ -487,12 +522,33 @@ CRON_SECRET = __import__('os').environ.get('CRON_SECRET', '')
 if not DEBUG and len(CRON_SECRET) < 32:
     raise ValueError("CRITICAL: CRON_SECRET must be at least 32 characters in production and cannot be left unset (the scheduled jobs call the cron endpoint with it).")
 
+# --- pay by fleet number: a half-configured money flow must not start ---
+if not DEBUG and DARAJA_ENABLED:
+    _daraja_missing = [_n for _n, _v in (
+        ('DARAJA_CONSUMER_KEY', DARAJA_CONSUMER_KEY), ('DARAJA_CONSUMER_SECRET', DARAJA_CONSUMER_SECRET),
+        ('DARAJA_SHORTCODE', DARAJA_SHORTCODE), ('DARAJA_PASSKEY', DARAJA_PASSKEY),
+        ('DARAJA_CALLBACK_BASE', DARAJA_CALLBACK_BASE), ('DARAJA_CALLBACK_TOKEN', DARAJA_CALLBACK_TOKEN),
+    ) if not _v]
+    if _daraja_missing:
+        raise ValueError('CRITICAL: DARAJA_ENABLED needs ' + ', '.join(_daraja_missing) + ' in production.')
+    if not DARAJA_CALLBACK_BASE.startswith('https://'):
+        raise ValueError('CRITICAL: DARAJA_CALLBACK_BASE must be an https:// URL in production.')
+    if len(DARAJA_CALLBACK_TOKEN) < 32:
+        raise ValueError('CRITICAL: DARAJA_CALLBACK_TOKEN must be at least 32 characters (it is the only secret in the callback URL).')
+if USSD_ENABLED and not DEBUG:
+    if not DARAJA_ENABLED:
+        raise ValueError('CRITICAL: USSD_ENABLED pushes the payment through Daraja, so DARAJA_ENABLED must be true too.')
+    if len(USSD_CALLBACK_TOKEN) < 32:
+        raise ValueError('CRITICAL: USSD_CALLBACK_TOKEN must be at least 32 characters in production.')
+
 # A value copied from an example file would be known to everyone.
 if not DEBUG:
     for _name, _value in (
         ('SECRET_KEY', SECRET_KEY), ('PAYSTACK_SECRET_KEY', PAYSTACK_SECRET_KEY),
         ('AT_API_KEY', AT_API_KEY), ('ADMIN_SIGNUP_CODE', ADMIN_SIGNUP_CODE),
-        ('CRON_SECRET', CRON_SECRET),
+        ('CRON_SECRET', CRON_SECRET), ('DARAJA_CONSUMER_SECRET', DARAJA_CONSUMER_SECRET),
+        ('DARAJA_PASSKEY', DARAJA_PASSKEY), ('DARAJA_CALLBACK_TOKEN', DARAJA_CALLBACK_TOKEN),
+        ('USSD_CALLBACK_TOKEN', USSD_CALLBACK_TOKEN),
     ):
         if _value and ('replace' in _value.lower() or 'changeme' in _value.lower()):
             raise ValueError(f'CRITICAL: {_name} still holds a placeholder value; set a real one.')

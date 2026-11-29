@@ -298,3 +298,74 @@ class FareChange(Immutable):
 
     class Meta:
         indexes = [models.Index(fields=['route', 'created_at'], name='fleet_farechange_route')]
+
+
+# ------------------------------------------------------------------ pay by fleet number
+
+class UssdPayment(models.Model):
+    """A seat payment started from a USSD menu. It is credited only when an STK query
+    confirms it: pending -> paid | failed | expired, and never back."""
+
+    STATUSES = [(s, s.title()) for s in ('pending', 'paid', 'failed', 'expired')]
+
+    company = models.ForeignKey('companies.Company', on_delete=models.PROTECT, related_name='ussd_payments')
+    bus = models.ForeignKey('buses.Bus', on_delete=models.PROTECT, related_name='ussd_payments')
+    trip = models.ForeignKey('companies.Trip', on_delete=models.PROTECT, related_name='ussd_payments')
+    from_stage = models.ForeignKey('companies.PickupStage', null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name='+')
+    to_stage = models.ForeignKey('companies.PickupStage', null=True, blank=True,
+                                 on_delete=models.SET_NULL, related_name='+')
+    seats = models.PositiveSmallIntegerField()
+    fare = models.DecimalField(max_digits=10, decimal_places=2)    # all seats, the company's share
+    fee = models.DecimalField(max_digits=10, decimal_places=2)     # all seats, Connect's share
+    amount = models.DecimalField(max_digits=10, decimal_places=2)  # fare + fee, what the phone is charged
+    phone = models.CharField(max_length=12)                        # 2547XXXXXXXX
+    # The AT session that asked for it: the same session cannot push twice.
+    session_id = models.CharField(max_length=64, blank=True, default='')
+    checkout_request_id = models.CharField(max_length=64, null=True, blank=True, unique=True)
+    merchant_request_id = models.CharField(max_length=64, blank=True, default='')
+    status = models.CharField(max_length=10, choices=STATUSES, default='pending')
+    receipt = models.CharField(max_length=10, blank=True, default='')
+    result_code = models.IntegerField(null=True, blank=True)
+    result_desc = models.CharField(max_length=200, blank=True, default='')
+    created_at = models.DateTimeField(default=timezone.now)
+    last_queried_at = models.DateTimeField(null=True, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['status', 'created_at'], name='fleet_ussd_status_created'),
+            models.Index(fields=['trip', 'status'], name='fleet_ussd_trip_status'),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=Q(seats__gte=1, seats__lte=9), name='fleet_ussd_seats_1_9'),
+            models.CheckConstraint(condition=Q(amount__gt=0, amount=F('fare') + F('fee')),
+                                   name='fleet_ussd_amount_is_fare_plus_fee'),
+            models.UniqueConstraint(fields=['receipt'], condition=~Q(receipt=''), name='fleet_ussd_receipt_once'),
+            models.UniqueConstraint(fields=['session_id'], condition=~Q(session_id=''),
+                                    name='fleet_ussd_session_once'),
+        ]
+
+
+class C2BReceipt(models.Model):
+    """One Paybill payment as Safaricom reported it. Stored before anything else is done with
+    it, whatever happens next, so a payment is never dropped."""
+
+    STATUSES = [(s, s.title()) for s in ('new', 'confirmed', 'claimed', 'stk', 'unmatched', 'ambiguous', 'conflict')]
+
+    trans_id = models.CharField(max_length=10, unique=True)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    bill_ref = models.CharField(max_length=40, blank=True, default='')
+    bus = models.ForeignKey('buses.Bus', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    remittance = models.ForeignKey(CashRemittance, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    # The body Safaricom sent, without the caller's phone number.
+    raw = models.JSONField(default=dict)
+    # new = stored, not yet matched; confirmed/claimed = booked as a remittance; stk = the fare of one of
+    # our own USSD pushes (Safaricom reports those here too), accounted by its UssdPayment;
+    # unmatched/ambiguous/conflict = needs a person.
+    status = models.CharField(max_length=10, choices=STATUSES, default='new')
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        indexes = [models.Index(fields=['status', 'created_at'], name='fleet_c2b_status_created')]
