@@ -693,7 +693,14 @@ def override(settings, stage, actor, action, reason, entry_id=None, bus_id=None,
                 if blocked:  # an operator may admit anyway; the log says so
                     reason = (f'{reason[:120]} | cash gate overridden: KES {blocked["outstanding"]} '
                               f'unremitted, limit KES {blocked["limit"]}')
-                e = rnd.add(bus.pk, driver.pk, 'present', position=position)
+                # Carry the phone's latest fix over so the board does not show a talking bus as silent.
+                dist = fix_at = None
+                if (driver.latitude is not None and driver.location_updated_at is not None
+                        and (now - driver.location_updated_at).total_seconds() <= STALE_S):
+                    dist = _metres(driver.latitude, driver.longitude, float(stage.latitude), float(stage.longitude))
+                    fix_at = driver.location_updated_at
+                e = rnd.add(bus.pk, driver.pk, 'present', dist, 0 if dist is not None and dist <= stage.radius_m else None,
+                            fix_at, position=position)
                 rnd.event('override_admit', e, reason=reason, to_rank=rnd.rank(e), actor=actor)
                 rnd.settle()
                 rnd.flush()

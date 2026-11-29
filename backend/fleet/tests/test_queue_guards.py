@@ -99,3 +99,39 @@ class AdvanceAllSkipsVanishedStage(QueueWorld, TestCase):
         with mock.patch.object(PickupStage.objects, 'select_related',
                                side_effect=lambda *a: PickupStage.objects.none()):
             queue.advance_all()  # must not raise
+
+
+class AdmitKeepsTheLatestFix(QueueWorld, TestCase):
+    def setUp(self):
+        self.make_world()
+        self.a = self.bus()
+        self.op = self.staff('company_operator')
+
+    def admit(self):
+        with self.frozen():
+            r = self.api(self.op).post(f'/api/fleet/stages/{self.stage.pk}/override/',
+                                       {'action': 'admit', 'bus_id': self.a.bus_id, 'reason': 'Let it in'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()['entries'][0]
+
+    def test_an_admitted_bus_that_just_pinged_is_not_shown_as_silent(self):
+        self.settings.queue_enabled = False                    # the fix arrives while the queue is off: no entry
+        self.settings.save()
+        self.fix(self.a, 60, at=0)
+        self.settings.queue_enabled = True
+        self.settings.save()
+        self.at(10)
+        row = self.admit()
+        self.assertFalse(row['no_signal'])
+        self.assertEqual((row['distance_m'], row['eta_s']), (60, 0))
+
+    def test_an_admitted_bus_with_an_old_fix_has_no_signal_until_it_pings(self):
+        self.settings.queue_enabled = False
+        self.settings.save()
+        self.fix(self.a, 60, at=0)
+        self.settings.queue_enabled = True
+        self.settings.save()
+        self.at(400)
+        row = self.admit()
+        self.assertTrue(row['no_signal'])
+        self.assertIsNone(row['distance_m'])
