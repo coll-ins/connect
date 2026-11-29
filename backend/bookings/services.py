@@ -56,7 +56,14 @@ def seats_taken(trip, now=None, exclude_booking_id=None):
     if exclude_booking_id is not None:
         qs = qs.exclude(pk=exclude_booking_id)
     booked = qs.aggregate(total=Sum('seats'))['total'] or 0
-    return booked + trip.seat_assignments.filter(blocked=True).count()
+    return booked + trip.seat_assignments.filter(blocked=True).count() + ussd_seats(trip, now)
+
+
+def ussd_seats(trip, now=None):
+    """Seats a USSD passenger has paid for, or is being asked to pay for right now. They are not
+    Bookings, but they are sold all the same."""
+    from fleet.pay import ussd_live_q  # fleet imports this module
+    return trip.ussd_payments.filter(ussd_live_q(now)).aggregate(total=Sum('seats'))['total'] or 0
 
 
 def reserve_seats(trip, seats, now=None, exclude_booking_id=None):

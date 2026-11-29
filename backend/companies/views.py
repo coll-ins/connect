@@ -410,6 +410,8 @@ def get_trips(request, company_id=None, route_id=None, *args, **kwargs):
     from bookings.models import SeatAssignment
     from django.db.models.functions import Coalesce as _Coalesce
     from bookings.services import active_seat_q
+    from fleet.models import UssdPayment
+    from fleet.pay import ussd_live_q
     queryset = Trip.objects.select_related(
         'route',
         'driver',
@@ -426,6 +428,14 @@ def get_trips(request, company_id=None, route_id=None, *args, **kwargs):
             _Subquery(
                 SeatAssignment.objects.filter(trip=_OuterRef('pk'), blocked=True)
                 .values('trip').annotate(c=_Count('id')).values('c')
+            ),
+            0,
+        ),
+        # USSD seats, paid or being paid (same rule as seats_taken).
+        ussd_annot=_Coalesce(
+            _Subquery(
+                UssdPayment.objects.filter(ussd_live_q(), trip=_OuterRef('pk'))
+                .values('trip').annotate(n=_Sum('seats')).values('n')
             ),
             0,
         ),

@@ -13,7 +13,7 @@ from decimal import ROUND_CEILING, Decimal, InvalidOperation
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from bookings.services import seats_taken
@@ -105,9 +105,17 @@ def quote(fare_per_seat, seats):
     return {'fare': fare, 'fee': fee, 'amount': fare + fee}
 
 
+def ussd_live_q(now=None, prefix=''):
+    """A USSD payment that holds its seats: paid, or still pending inside the hour the cron gives
+    Safaricom to answer. The same window as sweep(), so a pending row never holds a seat for good."""
+    now = now or timezone.now()
+    return (Q(**{f'{prefix}status': 'paid'})
+            | Q(**{f'{prefix}status': 'pending', f'{prefix}created_at__gt': now - HARD_EXPIRE_AFTER}))
+
+
 def seats_left(trip):
-    held = (UssdPayment.objects.filter(trip=trip, status__in=('pending', 'paid')).aggregate(n=Sum('seats'))['n'] or 0)
-    return max(trip.capacity - seats_taken(trip) - held, 0)
+    """Seats still sellable: seats_taken already counts bookings, blocked seats and live USSD payments."""
+    return max(trip.capacity - seats_taken(trip), 0)
 
 
 # ------------------------------------------------------------------ USSD payment
@@ -116,8 +124,6 @@ def start_payment(bus, trip, origin, dest, fare_per_seat, seats, phone, session_
     """Create the payment and push the prompt. The same AT session never pushes twice."""
     if not 1 <= seats <= MAX_SEATS:
         raise PayError('Seats must be 1 to 9.')
-    if seats > seats_left(trip):
-        raise PayError(f'Only {seats_left(trip)} seats are left on {bus.bus_number}.')
     now = timezone.now()
     if session_id:
         same = UssdPayment.objects.filter(session_id=session_id).first()
@@ -128,6 +134,11 @@ def start_payment(bus, trip, origin, dest, fare_per_seat, seats, phone, session_
     q = quote(fare_per_seat, seats)
     try:
         with transaction.atomic():
+            # The trip row lock every booking path takes first: the last seat has one buyer.
+            locked = Trip.objects.select_for_update(of=('self',)).get(pk=trip.pk)
+            left = seats_left(locked)
+            if seats > left:
+                raise PayError(f'Only {left} seats are left on {bus.bus_number}.')
             row = UssdPayment.objects.create(
                 company_id=bus.company_id, bus=bus, trip=trip, from_stage=origin, to_stage=dest, seats=seats,
                 phone=phone, session_id=session_id, created_at=now, **q)
@@ -295,3 +306,58 @@ def _book_remittance(receipt, bus, trusted_ip):
     receipt.status = 'confirmed' if row.status == 'confirmed' else 'claimed'
     receipt.save(update_fields=['bus', 'remittance', 'status'])
     return receipt
+
+
+# ------------------------------------------------------------------ the platform admin's review
+
+OPEN_C2B = ('new', 'unmatched', 'ambiguous', 'conflict')
+REVIEW_C2B = OPEN_C2B + ('claimed',)
+SETTLING = timedelta(minutes=2)   # a 'new' receipt this young is still being booked by its callback
+
+
+class ReviewError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.message, self.status = message, status
+
+
+def _open_receipt(receipt_id, now):
+    """The receipt, locked, if a person may still deal with it. Call inside transaction.atomic()."""
+    receipt = C2BReceipt.objects.select_for_update(of=('self',)).filter(pk=receipt_id).first()
+    if receipt is None:
+        raise ReviewError('Payment not found.', 404)
+    if receipt.status not in OPEN_C2B:
+        raise ReviewError(f'This payment is already {receipt.status}.', 409)
+    if receipt.status == 'new' and receipt.created_at > now - SETTLING:
+        raise ReviewError('This payment is still being processed. Try again in a minute.', 409)
+    return receipt
+
+
+def assign_c2b(receipt_id, bus_id, actor, note=''):
+    """Book an unmatched Paybill payment to a company bus as a claimed remittance, under the same
+    rules as a matched one: the bus's manager still confirms it, and a TransID already used for
+    another payment stays a conflict. Returns the receipt."""
+    now = timezone.now()
+    with transaction.atomic():
+        receipt = _open_receipt(receipt_id, now)
+        bus = Bus.objects.filter(pk=bus_id, is_active=True).first()
+        if bus is None:
+            raise ReviewError('Bus not found.', 404)
+        receipt = _book_remittance(receipt, bus, False)
+        if receipt.status == 'conflict':
+            raise ReviewError('That M-Pesa code is already booked for a different payment in this company.', 409)
+        receipt.resolved_by, receipt.resolved_at, receipt.note = actor, now, note
+        receipt.save(update_fields=['resolved_by', 'resolved_at', 'note'])
+        log.info('C2B %s assigned to bus %s by user %s', receipt.trans_id, bus.pk, actor.pk)
+        return receipt
+
+
+def resolve_c2b(receipt_id, actor, note):
+    """Close a Paybill payment that needs no booking (refunded by hand, paid by mistake...)."""
+    now = timezone.now()
+    with transaction.atomic():
+        receipt = _open_receipt(receipt_id, now)
+        receipt.status, receipt.resolved_by, receipt.resolved_at, receipt.note = 'resolved', actor, now, note
+        receipt.save(update_fields=['status', 'resolved_by', 'resolved_at', 'note'])
+        log.info('C2B %s resolved by user %s', receipt.trans_id, actor.pk)
+        return receipt
