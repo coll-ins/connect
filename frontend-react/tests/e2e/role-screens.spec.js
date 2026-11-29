@@ -254,9 +254,11 @@ test('driver live-location screen shows its route, styles the panel, and sends G
 
   await page.goto('/driver/location');
 
+  // The trip loads after the driver profile and the 3D map chunk; on a busy
+  // runner that can pass 5 s (it flaked on main too), so wait longer here.
   await expect(
     page.getByRole('heading', { level: 1, name: 'Nairobi to Thika' }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15000 });
   await expect(page.getByText('Nairobi CBD → Thika Town')).toBeVisible();
   await expect(
     page.locator('.leaflet-overlay-pane path[stroke="#1677ff"]').first(),
