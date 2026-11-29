@@ -8,16 +8,13 @@ import json
 import unittest
 from decimal import Decimal as D
 from io import StringIO
-from unittest import mock
 
-from django.conf import settings
 from django.core.management import call_command
 from django.db import connection
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
 from bookings.models import Booking, BookingHold, Payment, UnappliedPayment
-from bookings.services import confirm_booking_payment
 from bookings.tests.review_base import WorldMixin, run_together
 from bookings.tests.sim import fake_gateway as fg
 from companies.models import Trip
@@ -74,7 +71,7 @@ class WebhookSignatureTests(Base, TestCase):
                     fg.sign(body).replace('a', 'g'), '\x00', 'é' * 128):
             try:
                 r = fg.post_event(self.api(self.pax), ev, signature=sig, body=body)
-            except Exception as exc:   # a header the test client itself refuses
+            except Exception:   # a header the test client itself refuses
                 continue
             self.assertEqual(r.status_code, 400, repr(sig))
         self.assertEqual(Payment.objects.get(booking=b).status, 'pending')
@@ -212,7 +209,7 @@ class ReplayAndReuseTests(Base, TestCase):
     def test_reference_of_booking_a_cannot_confirm_booking_b(self):
         a, c = self.make_pending(), self.make_pending(self.pax2)
         ra = self.init_digital(a).json()['reference']
-        rc = self.init_digital(c).json()['reference']
+        self.init_digital(c).json()['reference']
         self.hook(self.fake.customer_pays(ra, a.total_amount))
         self.assertEqual(Payment.objects.get(booking=c).status, 'pending')
         self.assertEqual(Payment.objects.get(booking=a).status, 'confirmed')
@@ -360,7 +357,7 @@ class TwoRailTests(Base, TestCase):
         b = self.make_pending()
         ref = self.init_digital(b).json()['reference']
         self.fake.charges[ref]['paid'] = None
-        r = self.api(self.pax).post(f'/api/bookings/payments/{b.pk}/cash/', {}, format='json')   # dead attempt released first
+        self.api(self.pax).post(f'/api/bookings/payments/{b.pk}/cash/', {}, format='json')   # dead attempt released first
         self.hook(self.fake.customer_pays(ref, b.total_amount))
         p = Payment.objects.get(booking=b)
         if p.method == 'cash':
@@ -509,7 +506,6 @@ class RefundAbuseTests(Base, TestCase):
         self.assertIsNone(claim)
         p.refresh_from_db()
         Booking.objects.filter(pk=b.pk).update(status='cancelled')
-        from bookings.management.commands import settle_company as sc
         out = StringIO()
         call_command('settle_company', self.co.pk, stdout=out)
         self.assertIn('Seats:    1 payment', out.getvalue(), 'cancelled booking with an unsendable refund is neither refunded nor settled')
@@ -752,7 +748,7 @@ class MoneyRaceTests(Base, TransactionTestCase):
             self.assertEqual(errs, [], errs)
             bk = Booking.objects.get(pk=b.pk)
             bal = Wallet.objects.get(user=b.user).available_balance
-            p = Payment.objects.filter(booking=b).first()
+            Payment.objects.filter(booking=b).first()
             if bk.status == 'cancelled':
                 self.assertEqual(bal, D('300.00'), f'cancelled but wallet {bal}: {out}')
             else:

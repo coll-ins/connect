@@ -16,7 +16,7 @@ from django.db.models import Sum
 from django.test import TestCase, TransactionTestCase, override_settings
 from rest_framework.test import APIClient
 
-from wallets import payouts, services
+from wallets import services
 from wallets.gateway import FakeTransfers
 from wallets.models import Wallet, WalletPayout, WalletTopUp, WalletTransaction
 
@@ -233,7 +233,7 @@ class PayoutAttackTests(Base, TestCase):
     def test_daily_limit_cannot_be_split_around(self):
         fund(self.user, 20000 * 3, 'dep:8')
         with override_settings(WALLET_WITHDRAW_DAILY_LIMIT_KES=500):
-            first = self.wd(amount='300', key='key-lim00001')
+            self.wd(amount='300', key='key-lim00001')
             p = WalletPayout.objects.get()
             WalletPayout.objects.filter(pk=p.pk).update(status='paid')
             self.assertEqual(self.wd(amount='300', key='key-lim00002').status_code, 400)
