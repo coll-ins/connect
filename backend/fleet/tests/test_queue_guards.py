@@ -89,3 +89,13 @@ class LongGap(QueueWorld, TestCase):
         self.post(a, 0, 0)
         r = self.post(a, 60000, 25 * 60)                  # 144 km/h
         self.assertEqual(r.json().get('ignored'), 'jump', r.content)
+
+
+class AdvanceAllSkipsVanishedStage(QueueWorld, TestCase):
+    def test_stage_deleted_during_the_cron_run_is_skipped(self):
+        self.make_world()
+        self.fix(self.bus(), 0, at=0)
+        # The stage disappears between listing live entries and loading the stage.
+        with mock.patch.object(PickupStage.objects, 'select_related',
+                               side_effect=lambda *a: PickupStage.objects.none()):
+            queue.advance_all()  # must not raise

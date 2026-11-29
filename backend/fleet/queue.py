@@ -580,7 +580,9 @@ def advance_all(now=None):
     stage_ids = (StageQueueEntry.objects.filter(state__in=LIVE, stage__route__company_id__in=list(by_company))
                  .values_list('stage_id', 'stage__route__company_id').distinct())
     for stage_id, company_id in stage_ids:
-        stage = PickupStage.objects.select_related('route').get(pk=stage_id)
+        stage = PickupStage.objects.select_related('route').filter(pk=stage_id).first()
+        if stage is None:  # deleted while this run was going; its entries went with it
+            continue
         if advance(stage, by_company[company_id], now):
             changed += 1
     return changed, close_stale_shifts(now)
