@@ -1,0 +1,101 @@
+"""Turning the queue off frees its entries; an override on a vanished stage is a clean error;
+a long GPS gap is checked for speed but never refuses a real drive."""
+from unittest import mock
+
+from django.test import TestCase
+
+from companies.models import PickupStage
+from fleet import queue
+from fleet.models import LIVE, QueueEvent, StageQueueEntry
+
+from .world import QueueWorld, north
+
+
+class OffAndOverride(QueueWorld, TestCase):
+    def setUp(self):
+        self.make_world()
+        self.a, self.b, self.c = self.bus(), self.bus(), self.bus()
+        self.fix(self.a, 0, at=0)
+        self.fix(self.b, 0, at=1)
+        self.reserve(self.c, 800, at=2)
+
+    def live(self):
+        return StageQueueEntry.objects.filter(state__in=LIVE).count()
+
+    def test_turning_the_queue_off_frees_every_entry_and_on_starts_clean(self):
+        manager = self.staff('company_manager')
+        self.assertEqual(self.live(), 3)
+        r = self.api(manager).put('/api/fleet/settings/', {'queue_enabled': False}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self.live(), 0)
+        self.assertEqual(QueueEvent.objects.filter(reason='Queue turned off').count(), 3)
+        self.api(manager).put('/api/fleet/settings/', {'queue_enabled': True}, format='json')
+        self.assertEqual(self.live(), 0)
+        self.fix(self.a, 0, at=700)                       # last fix was over 10 min ago: arrives fresh
+        self.assertEqual(self.line(), [(self.a.bus.bus_number, 'present')])
+
+    def test_saving_other_settings_leaves_the_queue_alone(self):
+        manager = self.staff('company_manager')
+        self.api(manager).put('/api/fleet/settings/', {'reserve_km': 5}, format='json')
+        self.assertEqual(self.live(), 3)
+
+    def test_override_on_a_deleted_stage_is_404_not_500(self):
+        op = self.staff('company_operator')
+        stale = PickupStage.objects.select_related('route').get(pk=self.stage.pk)
+        entry = self.entry(self.a)
+        self.stage.delete()
+        with mock.patch('fleet.views._main_stage', return_value=stale):
+            r = self.api(op).post(f'/api/fleet/stages/{stale.pk}/override/',
+                                  {'action': 'remove', 'entry_id': entry.pk, 'reason': 'test reason'}, format='json')
+        self.assertEqual(r.status_code, 404, r.content)
+
+    def test_override_on_a_stage_that_stopped_being_main_is_409(self):
+        op = self.staff('company_operator')
+        stale = PickupStage.objects.select_related('route').get(pk=self.stage.pk)
+        entry = self.entry(self.a)
+        PickupStage.objects.filter(pk=stale.pk).update(stage_type='stop')
+        with mock.patch('fleet.views._main_stage', return_value=stale):
+            r = self.api(op).post(f'/api/fleet/stages/{stale.pk}/override/',
+                                  {'action': 'remove', 'entry_id': entry.pk, 'reason': 'test reason'}, format='json')
+        self.assertEqual(r.status_code, 409, r.content)
+        self.assertEqual(self.entry(self.a).state, 'present')
+
+    def test_clear_is_a_noop_when_the_queue_is_empty(self):
+        StageQueueEntry.objects.update(state='lapsed')
+        queue.clear(self.settings)
+        self.assertEqual(self.live(), 0)
+
+
+class LongGap(QueueWorld, TestCase):
+    def setUp(self):
+        self.make_world()
+
+    def post(self, driver, metres, at):
+        lat, lng = north(metres)
+        self.at(at)
+        with self.frozen():
+            return self.api(driver.account).post(
+                f'/api/drivers/{driver.pk}/location/',
+                {'latitude': lat, 'longitude': lng, 'accuracy_m': 10, 'fix_at': self.now.isoformat()}, format='json')
+
+    def test_9km_after_30_minutes_is_a_real_drive(self):
+        a = self.bus()
+        self.post(a, 0, 0)
+        r = self.post(a, 9000, 30 * 60)                   # 18 km/h
+        self.assertFalse(r.json().get('ignored'), r.content)
+
+    def test_teleport_inside_the_long_window_is_refused(self):
+        a = self.bus()
+        self.post(a, 0, 0)
+        r = self.post(a, 60000, 25 * 60)                  # 144 km/h
+        self.assertEqual(r.json().get('ignored'), 'jump', r.content)
+
+
+class AdvanceAllSkipsVanishedStage(QueueWorld, TestCase):
+    def test_stage_deleted_during_the_cron_run_is_skipped(self):
+        self.make_world()
+        self.fix(self.bus(), 0, at=0)
+        # The stage disappears between listing live entries and loading the stage.
+        with mock.patch.object(PickupStage.objects, 'select_related',
+                               side_effect=lambda *a: PickupStage.objects.none()):
+            queue.advance_all()  # must not raise

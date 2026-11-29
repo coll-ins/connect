@@ -193,9 +193,9 @@ class RouteMatrixTests(SimCase):
             fixes = [[home[1], home[0]]] + (away[:2] if len(away) >= 2 else (away * 2 or line[-2:]))
             for k, (lng, lat) in enumerate(fixes):
                 stamp = (now - dt.timedelta(seconds=10 - 3 * k)).isoformat()
-                # Stages are kilometres apart: age the last fix so the speed check has nothing to compare.
+                # Stages are kilometres apart: age the last fix past the 30 min speed-check window.
                 Driver.objects.filter(pk=ctx['driver'].pk).update(
-                    location_updated_at=now - dt.timedelta(minutes=10))
+                    location_updated_at=now - dt.timedelta(minutes=40))
                 r = self.api(driver_user).post(
                     reverse('drivers:driver-location', args=[ctx['driver'].pk]),
                     {'latitude': lat, 'longitude': lng, 'fix_at': stamp, 'accuracy_m': 12}, format='json')

@@ -68,6 +68,20 @@ test('the board is read only when the user cannot override', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Admit a bus' })).toHaveCount(0);
 });
 
+test('a board with missing or garbage fields does not crash the page', async ({ page }) => {
+  const errors = collectPageErrors(page);
+  await openCompanyPage(page, 'company_operator', '/company-operator/queue', (path) => {
+    if (path === '/api/fleet/stages/') return { body: { queue_enabled: true, can_override: true, stages: [{ id: 12, name: 'Kencom', route: 'R', route_id: 3, in_line: 1 }] } };
+    if (path === '/api/fleet/stages/12/board/') {
+      return { body: { queue_enabled: true, entries: 'nope', events: null, advice: { band: { start: '06:00' }, reasons: 'oops' }, stage: {} } };
+    }
+    return undefined;
+  });
+  await expect(page.getByRole('heading', { name: 'Stage queue' })).toBeVisible();
+  await expect(page.getByText('0 buses in line')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('conductor promoted to the front gets a full-screen alarm until confirming', async ({ page }) => {
   const driverUser = { ...testUser('driver'), username: 'driver_e2e' };
   let acked = false;

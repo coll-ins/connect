@@ -174,6 +174,8 @@ class WorldQueueTests(SimCase):
         self.sound()
 
         # Lapse: the demoted bus never comes; the backstop job lapses it 20 minutes later.
+        # The buses at the stages keep their phones on (a silent one would be demoted too).
+        self.drive([(1500, w1, 1, 5), (1501, w1, 0, 5), (1502, w0, 1, 5), (1503, w0, 2, 5)])
         self.at(991 + 1200)
         self.run_command('advance_stage_queues')
         self.assertEqual(self.entry(w1, 2).state, 'lapsed')

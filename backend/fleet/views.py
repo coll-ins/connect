@@ -195,7 +195,8 @@ def stage_board(request, stage_id):
     stage = _main_stage(stage_id)
     if stage is None or not _can_view_route(request.user, stage.route.company_id, stage.route_id):
         return _not_found()
-    return Response(queue.board(stage, queue.company_settings(stage.route.company_id)))
+    can_write = _can_override(request.user, stage.route.company_id, stage.route_id)
+    return Response(queue.board(stage, queue.company_settings(stage.route.company_id), advance_first=can_write))
 
 
 class OverrideSerializer(serializers.Serializer):
@@ -315,7 +316,10 @@ def fleet_settings(request):
                         status=status.HTTP_403_FORBIDDEN)
     body = FleetSettingsSerializer(current, data=request.data, partial=True)
     body.is_valid(raise_exception=True)
-    body.save(company_id=company_id)
+    was_on = bool(current and current.queue_enabled)
+    saved = body.save(company_id=company_id)
+    if was_on and not saved.queue_enabled:
+        queue.clear(saved)
     return Response(body.data)
 
 
