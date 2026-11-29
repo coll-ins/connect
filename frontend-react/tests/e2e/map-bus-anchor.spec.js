@@ -72,7 +72,7 @@ test('the 3D bus stays on its road while the map pans and zooms', async ({ page 
   test.setTimeout(60000);
   await openLiveMap(page);
 
-  const canvas = page.locator('canvas');
+  const canvas = page.locator('.leaflet-marker-pane canvas');
   await expect(canvas).toHaveCount(1, { timeout: 20000 });
   await expect(page.locator('.leaflet-marker-pane canvas')).toHaveCount(1);
   const pin = page.locator('.stage3d--first');
@@ -81,7 +81,7 @@ test('the 3D bus stays on its road while the map pans and zooms', async ({ page 
   await page.evaluate(() => {
     window.__busErrors = [];
     const frame = () => {
-      const bus = document.querySelector('canvas')?.getBoundingClientRect();
+      const bus = document.querySelector('.leaflet-marker-pane canvas')?.getBoundingClientRect();
       const pinBox = document.querySelector('.stage3d--first')?.getBoundingClientRect();
       if (bus && pinBox) {
         // The stage pin is 44 px wide and its tip (the anchor) is 42 px down.
@@ -168,7 +168,7 @@ test('a moving 3D bus stays on its road while the map zooms', async ({ page }) =
       return { x: box.left + 22, y: box.top + 42 };
     };
     const frame = () => {
-      const bus = document.querySelector('canvas')?.getBoundingClientRect();
+      const bus = document.querySelector('.leaflet-marker-pane canvas')?.getBoundingClientRect();
       const pins = document.querySelectorAll('.stage3d');
       if (bus && pins.length === 2) {
         const a = anchor(pins[0]);
