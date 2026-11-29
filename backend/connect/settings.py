@@ -137,8 +137,7 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'anon': '120/minute',
         'user': '300/minute',
-        'signup': '5/hour',
-        'driver_location': '60/minute',
+            'driver_location': '60/minute',
         'boarding_verify': '5/minute',
     }
 }
@@ -203,6 +202,10 @@ USE_TZ = True
 # Africa's Talking settings
 AT_USERNAME = os.getenv('AT_USERNAME', 'sandbox')
 AT_API_KEY = os.getenv('AT_API_KEY', '')
+
+# True: every signup must confirm its phone with an SMS code (stops number
+# squatting). False: only a phone that holds a walk-in account needs one.
+SIGNUP_OTP_REQUIRED = os.getenv('SIGNUP_OTP_REQUIRED', 'False').lower() == 'true'
 
 # Critical environment variables validation
 ADMIN_SIGNUP_CODE = os.getenv('ADMIN_SIGNUP_CODE')
@@ -351,6 +354,9 @@ if not DEBUG:
 
 REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['login_ip'] = '60/minute'
 REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['signup_ip'] = '20/hour'
+REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['signup_code'] = '5/hour'
+REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['signup_code_ip'] = '20/hour'
+REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['admin_signup'] = '10/hour'
 REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['delete_account'] = '5/hour'
 REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['bus_reroute'] = '12/minute'
 REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']['mpesa_push'] = '10/hour'

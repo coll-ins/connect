@@ -18,13 +18,16 @@ from rest_framework.response import Response
 from .models import CustomUser
 from .phone import canonical_phone, phone_variants
 from wallets.models import Wallet
+from .otp import check_code, issue_code
+from .phone import KENYA_MOBILE
 from .throttles import (
+    AdminSignupThrottle,
     LoginIPThrottle,
+    SignupCodeIPThrottle,
+    SignupCodePhoneThrottle,
     SignupIPThrottle,
-    SignupPhoneThrottle,
     clear_login_failures,
-    login_blocked,
-    record_login_failure,
+    reserve_login_attempt,
 )
 from .serializers import UserSerializer, CompanyStaffSerializer
 from django.contrib.auth.password_validation import validate_password
@@ -65,6 +68,15 @@ def is_claimable_walk_in(user):
     )
 
 
+def code_needed(code):
+    """The 400 that tells the page to show its code step."""
+    message = (
+        'That code is wrong or has expired. Request a new code and try again.' if code
+        else 'Confirm this number first: tap "Send code", then enter the 6-digit code we text to it.'
+    )
+    return Response({'error': message, 'code_required': True}, status=status.HTTP_400_BAD_REQUEST)
+
+
 def claim_walk_in_account(request, data, phone):
     """Give the owner of a walk-in phone a password, keeping the booking history.
 
@@ -78,8 +90,7 @@ def claim_walk_in_account(request, data, phone):
         )
         if not rows:
             return None
-        # Claiming needs no SMS proof, so an account holding wallet money is
-        # never handed over: only booking history is.
+        # Wallet money is never handed over by a claim, even a proven one.
         if (
             len(rows) > 1
             or not is_claimable_walk_in(rows[0])
@@ -95,6 +106,10 @@ def claim_walk_in_account(request, data, phone):
         ]
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        # Knowing a number is not owning it: the history goes only to whoever
+        # can read the SMS sent to that phone.
+        if not check_code(phone, data.get('code')):
+            return code_needed(data.get('code'))
         first, _, last = serializer.validated_data['name'].partition(' ')
         user.set_password(serializer.validated_data['password'])
         user.first_name, user.last_name = first, last
@@ -166,7 +181,7 @@ def csrf_token(request):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
-@throttle_classes([SignupPhoneThrottle, SignupIPThrottle, AnonRateThrottle])
+@throttle_classes([SignupIPThrottle, AnonRateThrottle])
 def signup(request):
     refused = csrf_refused(request)
     if refused is not None:
@@ -205,6 +220,8 @@ def signup(request):
 
     serializer = UserSerializer(data=data)
     if serializer.is_valid():
+        if settings.SIGNUP_OTP_REQUIRED and not check_code(data['phone_number'], data.get('code')):
+            return code_needed(data.get('code'))
         try:
             with transaction.atomic():
                 user = serializer.save()
@@ -220,8 +237,38 @@ def signup(request):
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
+def phone_needs_code(phone):
+    """Whether signing up with this phone will ask for a code."""
+    rows = list(CustomUser.objects.filter(phone_number__in=phone_variants(phone))[:2])
+    if not rows:
+        return settings.SIGNUP_OTP_REQUIRED
+    return len(rows) == 1 and is_claimable_walk_in(rows[0])
+
+
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@throttle_classes([SignupCodePhoneThrottle, SignupCodeIPThrottle])
+def signup_code(request):
+    """Text a 6-digit code to a phone that has to prove it is theirs before signing up.
+
+    The answer is the same whether or not a text went out, so this cannot be
+    used to find out which numbers have an account.
+    """
+    refused = csrf_refused(request)
+    if refused is not None:
+        return refused
+    phone = signup_phone(request.data.get('phone_number'))
+    if not KENYA_MOBILE.match(phone):
+        return Response({'error': 'Enter a valid Kenyan mobile number.'}, status=status.HTTP_400_BAD_REQUEST)
+    if phone_needs_code(phone):
+        from notifications.sms import send_signup_code_sms
+        send_signup_code_sms(phone, issue_code(phone))
+    return Response({'message': 'If this number can sign up, a code is on its way.'})
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+@throttle_classes([AdminSignupThrottle])
 def admin_signup(request):
     if not getattr(settings, 'ALLOW_ADMIN_SIGNUP', False):
         return Response({'error': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
@@ -280,9 +327,18 @@ def user_login(request):
             },
             status=status.HTTP_400_BAD_REQUEST,
         )
+    if (
+        not isinstance(raw_phone, str) or not isinstance(password, str)
+        or '\x00' in raw_phone or '\x00' in password
+        or len(raw_phone) > 32 or len(password) > 1024
+    ):
+        return Response(
+            {'error': 'Enter your phone number and password as plain text.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     client_ip = LoginIPThrottle().get_ident(request)
-    if login_blocked(raw_phone, client_ip):
+    if reserve_login_attempt(raw_phone, client_ip):
         return Response(
             {'error': 'Too many failed attempts. Try again in an hour.'},
             status=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -308,7 +364,6 @@ def user_login(request):
         )
 
     if user is None:
-        record_login_failure(raw_phone, client_ip)
         return Response(
             {'error': 'Invalid phone number or password.'},
             status=status.HTTP_401_UNAUTHORIZED,
@@ -562,7 +617,7 @@ def company_staff(request):
 
     password = request.data.get('password')
 
-    if not password:
+    if not password or not isinstance(password, str):
         return Response(
             {'error': 'password is required when creating staff.'},
             status=status.HTTP_400_BAD_REQUEST
@@ -578,10 +633,14 @@ def company_staff(request):
 
     username = serializer.validated_data.get('username', '').strip()
 
-    if not username:
-        username = serializer.validated_data.get('phone_number', '').replace(
-            '+', 'user_'
+    phone = serializer.validated_data.get('phone_number')
+    if not username and not phone:
+        return Response(
+            {'error': 'Give the staff member a phone number or a username.'},
+            status=status.HTTP_400_BAD_REQUEST
         )
+    if not username:
+        username = phone.replace('+', 'user_')
 
     if CustomUser.objects.filter(username=username).exists():
         return Response(
@@ -763,7 +822,7 @@ def company_staff_detail(request, staff_id):
     if 'password' in request.data:
         password = request.data.get('password')
 
-        if not password:
+        if not password or not isinstance(password, str):
             return Response(
                 {'error': 'password cannot be empty.'},
                 status=status.HTTP_400_BAD_REQUEST

@@ -1,5 +1,4 @@
 from django.contrib.auth.password_validation import validate_password
-import re
 
 from rest_framework import serializers
 
@@ -26,7 +25,8 @@ class _TypedFields:
 
 
 class UserSerializer(_TypedFields, serializers.ModelSerializer):
-    username = serializers.CharField(required=False, allow_blank=True)
+    # Always made from the phone: a chosen name could squat the admin or staff ones.
+    username = serializers.CharField(read_only=True)
     name = serializers.CharField(
         required=False, allow_blank=True, write_only=True, max_length=150
     )
@@ -62,9 +62,7 @@ class UserSerializer(_TypedFields, serializers.ModelSerializer):
 
     def create(self, validated_data):
         phone = validated_data['phone_number']
-        raw_username = validated_data.pop('username', '').strip()
-        username = raw_username or phone.replace('+', 'user_')
-        username = re.sub(r'[^A-Za-z0-9@.+_-]+', '_', username).strip('_') or 'user'
+        username = phone.replace('+', 'user_')
 
         base_username = username
         suffix = 1
@@ -117,8 +115,14 @@ class CompanyStaffSerializer(_TypedFields, serializers.ModelSerializer):
             'company',
             'company_name',
         ]
+        # Made from the phone when left out (company_staff).
+        extra_kwargs = {'username': {'required': False}}
 
     def validate_phone_number(self, value):
+        # Same check as every other phone; blank is None (staff may have no phone).
+        value = super().validate_phone_number(value)
+        if value is None:
+            return None
         # The model stores the canonical form, so a differently written copy of
         # an existing number would only fail later, as a database error.
         canonical = canonical_phone(value)

@@ -8,7 +8,7 @@ from django.db import connection
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from rest_framework.test import APIClient
 
-from companies.models import Company, Route
+from companies.models import Company
 from drivers.models import Driver
 
 User = get_user_model()
@@ -90,7 +90,7 @@ class Enumeration(Base):
     def test_login_failures_are_indistinguishable(self):
         mk('real', '+254711777020')
         mk('off', '+254711777021').__class__.objects.filter(username='off').update(is_active=False)
-        walk = User.objects.create_user(username='walk', phone_number='+254711777022', password=None)
+        User.objects.create_user(username='walk', phone_number='+254711777022', password=None)
         bodies = set()
         for phone, pw in (('0711777020', 'wrong-Pass-1x'), ('0711777999', PW), ('0711777021', PW), ('0711777022', PW)):
             r = Client().post('/api/users/login/', {'phone_number': phone, 'password': pw}, content_type='application/json')
