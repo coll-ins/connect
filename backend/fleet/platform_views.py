@@ -9,7 +9,7 @@ from buses.models import Bus
 from connect.ids import parse_id
 
 from . import cash, pay
-from .models import C2BReceipt
+from .models import C2BReceipt, UssdPayment
 from .throttles import PlatformReviewThrottle
 
 PAGE = 50
@@ -109,3 +109,43 @@ def c2b_resolve(request, receipt_id):
         return Response({'error': 'Say why in a few words (3 to 200 characters).', 'fields': data.errors},
                         status=status.HTTP_400_BAD_REQUEST)
     return _act(request, receipt_id, lambda pk: pay.resolve_c2b(pk, request.user, data.validated_data['note']))
+
+
+def _refund_row(u):
+    return {
+        'id': u.pk, 'amount': str(cash.money(u.amount)), 'seats': u.seats, 'status': u.status, 'receipt': u.receipt,
+        'phone_end': u.phone[-3:], 'bus_number': u.bus.bus_number, 'company': u.company.name,
+        'route': u.trip.route.name, 'departure_at': u.trip.departure_at, 'created_at': u.created_at,
+        'reason': u.result_desc,
+    }
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+@throttle_classes([PlatformReviewThrottle])
+def ussd_refunds(request):
+    """USSD fares that were paid for a seat we cannot give: the trip was cancelled, or the money came late."""
+    denied = _admin_only(request)
+    if denied:
+        return denied
+    rows = (UssdPayment.objects.filter(status__in=pay.REFUND_STATUSES)
+            .select_related('bus', 'company', 'trip__route').order_by('-id')[:PAGE])
+    return Response({'results': [_refund_row(u) for u in rows]})
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+@throttle_classes([PlatformReviewThrottle])
+def ussd_refunded(request, payment_id):
+    denied = _admin_only(request)
+    if denied:
+        return denied
+    data = NoteSerializer(data=request.data)
+    if not data.is_valid():
+        return Response({'error': 'Say how it was sent back (3 to 200 characters).', 'fields': data.errors},
+                        status=status.HTTP_400_BAD_REQUEST)
+    try:
+        row = pay.mark_refunded(payment_id, request.user, data.validated_data['note'])
+    except pay.ReviewError as exc:
+        return Response({'error': exc.message}, status=exc.status)
+    return Response({'id': row.pk, 'status': row.status})

@@ -209,7 +209,7 @@ def _cancel_future_trips(sched):
     with transaction.atomic():
         ids = list(
             Trip.objects.filter(schedule=sched, status='scheduled', departure_at__gt=now,
-                                bookings__isnull=True, parcels__isnull=True)
+                                bookings__isnull=True, parcels__isnull=True, ussd_payments__isnull=True)
             .select_for_update(of=('self',)).values_list('id', flat=True))
         cancelled = Trip.objects.filter(id__in=ids, status='scheduled').update(status='cancelled')
         kept = Trip.objects.filter(schedule=sched, status='scheduled', departure_at__gt=now).count()

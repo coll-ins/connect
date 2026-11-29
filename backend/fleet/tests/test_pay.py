@@ -338,10 +338,19 @@ class SweepTests(PayWorld, TestCase):
         self.assertEqual((UssdPayment.objects.get(pk=old.pk).status, UssdPayment.objects.get(pk=young.pk).status),
                          ('paid', 'pending'))
 
-    def test_a_push_with_no_answer_after_ten_minutes_expires(self):
+    def test_a_push_with_no_answer_is_kept_for_an_hour_then_expires(self):
         p = self.payment(age_min=11)
         with mock.patch('fleet.daraja.stk_query', return_value=(None, '')):
+            self.assertEqual(pay.sweep(), (1, 0))
+        self.assertEqual(UssdPayment.objects.get(pk=p.pk).status, 'pending')
+        UssdPayment.objects.filter(pk=p.pk).update(created_at=timezone.now() - timedelta(minutes=61))
+        with mock.patch('fleet.daraja.stk_query', return_value=(None, '')):
             self.assertEqual(pay.sweep(), (1, 1))
+        self.assertEqual(UssdPayment.objects.get(pk=p.pk).status, 'expired')
+
+    def test_a_push_that_was_never_sent_expires_after_ten_minutes(self):
+        p = self.payment(age_min=11, checkout=None)
+        pay.sweep()
         self.assertEqual(UssdPayment.objects.get(pk=p.pk).status, 'expired')
 
     def test_a_push_waiting_between_two_and_ten_minutes_stays_pending(self):
@@ -379,7 +388,7 @@ class SweepTests(PayWorld, TestCase):
 
     def test_command_runs_only_when_both_flags_are_on(self):
         from io import StringIO
-        self.payment(age_min=11)
+        self.payment(age_min=61)
         for flags in (dict(DARAJA_ENABLED=False), dict(USSD_ENABLED=False)):
             with override_settings(**flags), mock.patch('fleet.daraja.stk_query') as query:
                 out = StringIO()
@@ -834,7 +843,8 @@ class PaybillTests(PayWorld, TestCase):
         ok = {'ResultCode': '0', 'ResultDesc': 'Accepted'}
         bad = {'ResultCode': 'C2B00012', 'ResultDesc': 'Invalid Account Number'}
         self.assertEqual(self.c2b(kind='validate').json(), ok)
-        self.assertEqual(self.c2b(kind='validate', ref=f'PF-{p.pk}').json(), ok)
+        self.assertEqual(self.c2b(kind='validate', ref=f'PF-{p.pk}', amount=str(p.amount)).json(), ok)
+        self.assertEqual(self.c2b(kind='validate', ref=f'PF-{p.pk}', amount='1.00').json(), bad)   # not the amount we pushed
         self.assertEqual(self.c2b(kind='validate', ref='NOSUCH').json(), bad)
         self.assertEqual(self.c2b(kind='validate', ref='PF-99999').json(), bad)
         self.assertEqual(self.c2b(kind='validate', amount='0').json(), bad)
@@ -865,10 +875,20 @@ class FlagsOffTests(PayWorld, TestCase):
         for flags in (dict(DARAJA_ENABLED=False, USSD_ENABLED=False), dict(DARAJA_ENABLED=False)):
             with override_settings(**flags):
                 for url in self.urls():
+                    if url.endswith('/c2b/confirm/'):
+                        continue   # answered and stored, never 404: Safaricom does not retry (next test)
                     self.assertEqual(self.web.post(url, {'x': 1}, REMOTE_ADDR=SAFARICOM_IP).status_code, 404, (flags, url))
         with override_settings(USSD_ENABLED=False):
             self.assertEqual(self.web.post(self.urls()[3], {}).status_code, 404)
             self.assertNotEqual(self.web.post(self.urls()[0], '{}', content_type='application/json').status_code, 404)
+
+    def test_with_daraja_off_a_confirmation_is_stored_but_never_booked_and_a_wrong_token_is_404(self):
+        with override_settings(DARAJA_ENABLED=False):
+            r = self.c2b(trans='OFF1234567')
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(self.c2b(trans='OFF7654321', token='wrong').status_code, 404)
+        rec = C2BReceipt.objects.get()
+        self.assertEqual((rec.trans_id, rec.status, rec.remittance), ('OFF1234567', 'new', None))
 
     def test_with_the_flags_off_an_empty_token_setting_never_matches_an_empty_path_token(self):
         with override_settings(DARAJA_CALLBACK_TOKEN='', USSD_CALLBACK_TOKEN=''):
@@ -900,12 +920,14 @@ class BudgetTests(PayWorld, TestCase):
                     self.dial(p)
                 out.append(len(app_queries(q)))
             return out
+        cache.clear()
         small = cost()
         for n in range(30):
             c = Company.objects.create(name=f'Co {n}', areas_served='x')
             Bus.objects.create(company=c, bus_number=f'Q{n}', capacity=14)
         for n in range(20):
             PickupStage.objects.create(route=self.route, name=f'S{n}', order=10 + n, latitude=D('-1.4'), longitude=D('36.9'))
+        cache.clear()
         big = cost()
         self.assertEqual(small, big)
         self.assertLessEqual(max(big), 12, big)

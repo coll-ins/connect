@@ -4,7 +4,7 @@ from django.test import SimpleTestCase
 from connect.test_settings import DEV_ENV, PROD_ENV, load_settings
 
 DARAJA = {
-    'DARAJA_ENABLED': 'true', 'DARAJA_CONSUMER_KEY': 'k-from-env', 'DARAJA_CONSUMER_SECRET': 's-from-env',
+    'DARAJA_ENABLED': 'true', 'DARAJA_ENV': 'production', 'DARAJA_CONSUMER_KEY': 'k-from-env', 'DARAJA_CONSUMER_SECRET': 's-from-env',
     'DARAJA_SHORTCODE': '600111', 'DARAJA_PASSKEY': 'p-from-env',
     'DARAJA_CALLBACK_BASE': 'https://api.example.test', 'DARAJA_CALLBACK_TOKEN': 'd' * 40,
 }
@@ -48,6 +48,13 @@ class PaySettingsTests(SimpleTestCase):
         for change in ({'DARAJA_CALLBACK_BASE': 'http://api.example.test'}, {'DARAJA_CALLBACK_BASE': 'api.example.test'},
                        {'DARAJA_CALLBACK_TOKEN': 'short'}, {'DARAJA_PASSKEY': 'replace-me'}):
             self.assertFalse(starts({**DARAJA, **change})[0], change)
+
+    def test_production_refuses_sandbox_and_tokens_that_cannot_sit_in_a_url_path(self):
+        self.assertFalse(starts({**DARAJA, 'DARAJA_ENV': 'sandbox'})[0])
+        for token in ('a/b?c#' + 'd' * 40, 'd' * 31 + ' ', 'd' * 40 + '\u00e9'):
+            self.assertFalse(starts({**DARAJA, 'DARAJA_CALLBACK_TOKEN': token})[0], token)
+            self.assertFalse(starts({**DARAJA, 'USSD_ENABLED': 'true', 'USSD_CALLBACK_TOKEN': token})[0], token)
+        self.assertTrue(starts({**DARAJA, 'DARAJA_CALLBACK_TOKEN': 'Ab_-' * 10})[0])
 
     def test_ussd_needs_daraja_and_a_strong_token_in_production(self):
         self.assertFalse(starts(USSD)[0])

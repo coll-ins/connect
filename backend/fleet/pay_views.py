@@ -8,7 +8,6 @@ import logging
 from django.conf import settings
 from django.http import Http404, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from rest_framework.throttling import BaseThrottle
 
 from . import pay, ussd
 
@@ -18,8 +17,14 @@ ACCEPTED = {'ResultCode': 0, 'ResultDesc': 'Accepted'}
 
 
 def _client_ip(request):
-    # Honours X-Forwarded-For only as far as NUM_PROXIES says, like the API throttles.
-    return BaseThrottle().get_ident(request)
+    """Who called, for the provider allowlists. With CALLBACK_PROXY_HOPS = 0 only the socket address counts.
+    With N hops, the entry the platform's own proxy appended, N from the end: a client's own header
+    entries sit before it. A chain shorter than N is not trusted at all (an address nobody vouched for)."""
+    hops = settings.CALLBACK_PROXY_HOPS
+    if hops < 1:
+        return request.META.get('REMOTE_ADDR', '')
+    chain = [a.strip() for a in request.META.get('HTTP_X_FORWARDED_FOR', '').split(',') if a.strip()]
+    return chain[-hops] if len(chain) >= hops else ''
 
 
 def _gate(request, enabled, token, secret, networks=(), strict_ip=True):
@@ -73,10 +78,14 @@ def c2b_validation(request, token):
 def c2b_confirmation(request, token):
     # An address outside the list still gets stored (a real payment must not be lost when Safaricom
     # changes address); it just is not confirmed automatically.
-    ip, listed = _gate(request, settings.DARAJA_ENABLED, token, settings.DARAJA_CALLBACK_TOKEN,
+    # With the flag off the payment is still stored (Safaricom does not retry), but nothing is booked.
+    ip, listed = _gate(request, True, token, settings.DARAJA_CALLBACK_TOKEN,
                        settings.DARAJA_CALLBACK_IPS, strict_ip=False)
     try:
-        pay.on_c2b_confirmation(_json_body(request), trusted_ip=listed)
+        if settings.DARAJA_ENABLED:
+            pay.on_c2b_confirmation(_json_body(request), trusted_ip=listed)
+        else:
+            pay.store_c2b(_json_body(request))
     except Exception:
         log.exception('C2B confirmation failed')
     return JsonResponse(ACCEPTED)

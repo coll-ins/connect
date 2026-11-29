@@ -517,7 +517,7 @@ class BoardTests(QueueWorld, TestCase):
         big, took, body = self.board_queries()
         self.assertEqual(len(body['entries']), 10)
         self.assertEqual(small, big)
-        self.assertLessEqual(big, 9)
+        self.assertLessEqual(big, 10)  # +1: the load counts USSD seats now
         self.assertLess(took, 1.0)
 
     def test_release_advice_follows_the_time_band_without_blocking(self):

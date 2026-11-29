@@ -66,6 +66,17 @@ def ussd_seats(trip, now=None):
     return trip.ussd_payments.filter(ussd_live_q(now)).aggregate(total=Sum('seats'))['total'] or 0
 
 
+def ussd_seats_annotation():
+    """seats_taken's USSD part as a Trip annotation (a subquery, so it cannot multiply the booking sum)."""
+    from django.db.models import OuterRef, Subquery
+    from django.db.models.functions import Coalesce
+    from fleet.models import UssdPayment
+    from fleet.pay import ussd_live_q
+    live = (UssdPayment.objects.filter(ussd_live_q(), trip=OuterRef('pk'))
+            .values('trip').annotate(n=Sum('seats')).values('n'))
+    return Coalesce(Subquery(live), 0)
+
+
 def reserve_seats(trip, seats, now=None, exclude_booking_id=None):
     """
     Check that `seats` more fit on `trip`. The caller must already hold the

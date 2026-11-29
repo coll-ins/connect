@@ -476,6 +476,9 @@ DARAJA_CALLBACK_TOKEN = os.getenv('DARAJA_CALLBACK_TOKEN', '').strip()
 DARAJA_CALLBACK_IPS = _env_networks('DARAJA_CALLBACK_IPS')
 USSD_CALLBACK_TOKEN = os.getenv('USSD_CALLBACK_TOKEN', '').strip()
 AT_CALLBACK_IPS = _env_networks('AT_CALLBACK_IPS')
+# X-Forwarded-For entries the platform's own proxy adds between Safaricom/Africa's Talking and this app
+# (Render: 1). 0 = ignore the header: the allowlists then compare the socket address only.
+CALLBACK_PROXY_HOPS = int(os.getenv('CALLBACK_PROXY_HOPS', '0') or 0)
 USSD_FEE_PER_SEAT = _env_number('USSD_FEE_PER_SEAT', Decimal('30'), Decimal)
 
 
@@ -524,6 +527,8 @@ if not DEBUG and len(CRON_SECRET) < 32:
     raise ValueError("CRITICAL: CRON_SECRET must be at least 32 characters in production and cannot be left unset (the scheduled jobs call the cron endpoint with it).")
 
 # --- pay by fleet number: a half-configured money flow must not start ---
+import re as _re
+_CALLBACK_TOKEN_RE = _re.compile(r'[A-Za-z0-9_-]{32,}')
 if not DEBUG and DARAJA_ENABLED:
     _daraja_missing = [_n for _n, _v in (
         ('DARAJA_CONSUMER_KEY', DARAJA_CONSUMER_KEY), ('DARAJA_CONSUMER_SECRET', DARAJA_CONSUMER_SECRET),
@@ -534,13 +539,15 @@ if not DEBUG and DARAJA_ENABLED:
         raise ValueError('CRITICAL: DARAJA_ENABLED needs ' + ', '.join(_daraja_missing) + ' in production.')
     if not DARAJA_CALLBACK_BASE.startswith('https://'):
         raise ValueError('CRITICAL: DARAJA_CALLBACK_BASE must be an https:// URL in production.')
-    if len(DARAJA_CALLBACK_TOKEN) < 32:
-        raise ValueError('CRITICAL: DARAJA_CALLBACK_TOKEN must be at least 32 characters (it is the only secret in the callback URL).')
+    if DARAJA_ENV != 'production':
+        raise ValueError('CRITICAL: DARAJA_ENV must be production when DARAJA_ENABLED in production (sandbox accepts payments that never happened).')
+    if not _CALLBACK_TOKEN_RE.fullmatch(DARAJA_CALLBACK_TOKEN):
+        raise ValueError('CRITICAL: DARAJA_CALLBACK_TOKEN must be at least 32 characters of A-Z a-z 0-9 _ - (it is the only secret in the callback URL).')
 if USSD_ENABLED and not DEBUG:
     if not DARAJA_ENABLED:
         raise ValueError('CRITICAL: USSD_ENABLED pushes the payment through Daraja, so DARAJA_ENABLED must be true too.')
-    if len(USSD_CALLBACK_TOKEN) < 32:
-        raise ValueError('CRITICAL: USSD_CALLBACK_TOKEN must be at least 32 characters in production.')
+    if not _CALLBACK_TOKEN_RE.fullmatch(USSD_CALLBACK_TOKEN):
+        raise ValueError('CRITICAL: USSD_CALLBACK_TOKEN must be at least 32 characters of A-Z a-z 0-9 _ - in production.')
 
 # A value copied from an example file would be known to everyone.
 if not DEBUG:

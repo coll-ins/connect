@@ -119,8 +119,85 @@ function ResolveDialog({ receipt, onClose, onDone }) {
   );
 }
 
-/** Paybill payments nobody could book on their own, for the platform admin. */
-export default function PaybillReview() {
+function RefundDialog({ row, onClose, onDone }) {
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const save = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      await apiRequest(`/fleet/platform/ussd-refunds/${row.id}/refunded/`, {
+        method: 'POST', silent: true, body: { note: note.trim() },
+      });
+      onDone();
+    } catch (e) { setError(e.message || 'Not saved. Try again.'); }
+    setSaving(false);
+  };
+  return (
+    <Modal labelledBy="pb-refund-title" onClose={onClose}>
+      <h2 id="pb-refund-title">Record refund of {formatMoney(row.amount)}</h2>
+      <p className="pb-note">Send {formatMoney(row.amount)} back to the phone ending {row.phone_end} yourself
+        (M-Pesa {row.receipt || 'code not known'}), then say how here. This does not move any money.</p>
+      <form onSubmit={save}>
+        <label className="pb-field"><span>How it was sent back</span>
+          <input className="input" value={note} onChange={(e) => setNote(e.target.value)} minLength={3} maxLength={200} required />
+        </label>
+        {error && <p className="pb-error" role="alert">{error}</p>}
+        <div className="pb-actions">
+          <button type="submit" className="btn btn-primary" disabled={note.trim().length < 3 || saving}>{saving ? 'Saving…' : 'Record refund'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+const REFUND_WHY = {
+  refund_due: 'The company cancelled the trip',
+  review: 'The payment arrived after we gave up on it and the seat was gone',
+};
+
+function UssdRefunds() {
+  const [row, setRow] = useState(null);
+  const list = useAsyncData(() => apiRequest('/fleet/platform/ussd-refunds/', { silent: true }), []);
+  const rows = list.data?.results || [];
+  return (
+    <section className="pb" aria-labelledby="pb-refunds-title">
+      <header>
+        <h2 id="pb-refunds-title">USSD fares to refund</h2>
+        <p className="pb-note">Passengers who paid by USSD for a seat they cannot have. Money is never sent back by the
+          system: send it from M-Pesa, then record it here.</p>
+      </header>
+      <AsyncPanel status={list.error ? 'error' : list.loading || !list.data ? 'loading' : 'ready'} onRetry={list.reload} title="USSD refunds">
+        {rows.length === 0 ? (
+          <p className="pb-empty" role="status">No USSD fares are waiting to be refunded.</p>
+        ) : (
+          <div className="pb-table-wrap">
+            <table className="pb-table">
+              <thead><tr><th>Amount</th><th>Bus</th><th>Trip</th><th>M-Pesa code</th><th>Why</th><th><span className="pb-sr">Actions</span></th></tr></thead>
+              <tbody>{rows.map((r) => (
+                <tr key={r.id}>
+                  <td data-label="Amount"><strong>{formatMoney(r.amount)}</strong><small>{r.seats} seat{r.seats > 1 ? 's' : ''}, phone ending {r.phone_end}</small></td>
+                  <td data-label="Bus">{r.bus_number}<small>{r.company}</small></td>
+                  <td data-label="Trip">{r.route}<small>{when(r.departure_at)}</small></td>
+                  <td data-label="M-Pesa code">{r.receipt || '--'}</td>
+                  <td data-label="Why" className="pb-status"><small>{REFUND_WHY[r.status]}</small></td>
+                  <td className="pb-act"><div className="pb-actions">
+                    <button type="button" className="btn btn-primary" onClick={() => setRow(r)}>Record refund</button>
+                  </div></td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+        )}
+      </AsyncPanel>
+      {row && <RefundDialog row={row} onClose={() => setRow(null)} onDone={() => { setRow(null); list.reload(); }} />}
+    </section>
+  );
+}
+
+/** Paybill payments nobody could book on their own, and USSD fares owed back, for the platform admin. */
+function PaybillPayments() {
   const [status, setStatus] = useState('');
   const [more, setMore] = useState({ rows: [], next: null, loading: false, error: '' });
   const [dialog, setDialog] = useState(null);
@@ -194,5 +271,14 @@ export default function PaybillReview() {
       {dialog?.kind === 'assign' && <AssignDialog receipt={dialog.r} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === 'resolve' && <ResolveDialog receipt={dialog.r} onClose={() => setDialog(null)} onDone={done} />}
     </section>
+  );
+}
+
+export default function PaybillReview() {
+  return (
+    <div className="pb-page">
+      <PaybillPayments />
+      <UssdRefunds />
+    </div>
   );
 }

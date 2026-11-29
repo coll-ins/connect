@@ -197,6 +197,8 @@ class VarianceTests(CashWorld, TestCase):
         self.assertEqual(D(row['expected_cash']), D('200.00'))
 
     def test_walk_in_cash_is_already_inside_the_count_and_is_not_added_twice(self):
+        # Walk-in closes 2h after a boarding trip's departure: a fixed noon would fail every afternoon.
+        Trip.objects.filter(pk=self.trip.pk).update(departure_at=timezone.now() - timedelta(minutes=5))
         self.book(self.trip, 3, 'digital')
         r = self.api(self.operator).post(f'/api/bookings/walk-in/{self.trip.pk}/',
                                          {'seats': 2, 'phone_number': '0712345678'}, format='json')
@@ -206,7 +208,9 @@ class VarianceTests(CashWorld, TestCase):
         self.assertEqual(row['cash_recorded_seats'], 2)
         self.assertEqual(row['seats_cash'], 2)                 # not 2 walk-in + 2 more
         self.assertEqual(D(row['expected_cash']), D('200.00'))
-        self.count(self.make_trip(hours=1), seats=3)           # an unrecorded cash rider shows as a gap
+        later = self.make_trip(hours=1)
+        Trip.objects.filter(pk=later.pk).update(departure_at=timezone.now() + timedelta(minutes=30))
+        self.count(later, seats=3)                             # an unrecorded cash rider shows as a gap
         self.assertEqual(self.desk()['trips'][1]['cash_recorded_seats'], 0)
 
     def test_more_app_paid_than_counted_is_flagged_and_never_negative(self):

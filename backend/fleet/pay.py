@@ -12,8 +12,9 @@ from datetime import timedelta
 from decimal import ROUND_CEILING, Decimal, InvalidOperation
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
-from django.db.models import Q, Sum
+from django.db.models import Q
 from django.utils import timezone
 
 from bookings.services import seats_taken
@@ -29,8 +30,9 @@ QUERY_AFTER = timedelta(minutes=2)     # ask Safaricom about a push this old
 EXPIRE_AFTER = timedelta(minutes=10)   # give up on a push this old...
 HARD_EXPIRE_AFTER = timedelta(hours=1)  # ...even when Safaricom could not be asked
 MAX_SEATS = 9
+PHONE_PER_HOUR = 3                      # STK prompts one phone may be sent per hour, whatever the session
 STK_REF = re.compile(r'PF-(\d{1,9})')  # the account reference of our own STK pushes, never a fleet number
-PHONE = re.compile(r'\+?(254[17]\d{8})')
+PHONE = re.compile(r'\+?(254[17][0-9]{8})')
 
 
 class PayError(Exception):
@@ -99,8 +101,8 @@ def fares_from(trip, origin):
     return [(s, _whole(table.get(s.pk, trip.route.price))) for s in stops]
 
 
-def quote(fare_per_seat, seats):
-    fee = _whole(settings.USSD_FEE_PER_SEAT) * seats
+def quote(fare_per_seat, seats, fee_per_seat=None):
+    fee = _whole(settings.USSD_FEE_PER_SEAT if fee_per_seat is None else fee_per_seat) * seats
     fare = fare_per_seat * seats
     return {'fare': fare, 'fee': fee, 'amount': fare + fee}
 
@@ -120,22 +122,25 @@ def seats_left(trip):
 
 # ------------------------------------------------------------------ USSD payment
 
-def start_payment(bus, trip, origin, dest, fare_per_seat, seats, phone, session_id=''):
-    """Create the payment and push the prompt. The same AT session never pushes twice."""
+def start_payment(bus, trip, origin, dest, fare_per_seat, seats, phone, session_id='', fee_per_seat=None):
+    """Create the payment and push the prompt. The same AT session never pushes twice, and the seat
+    check, the per-phone limits and the insert happen under the trip row lock every booking takes."""
     if not 1 <= seats <= MAX_SEATS:
         raise PayError('Seats must be 1 to 9.')
     now = timezone.now()
-    if session_id:
-        same = UssdPayment.objects.filter(session_id=session_id).first()
-        if same is not None:
-            return same
-    if UssdPayment.objects.filter(phone=phone, status='pending', created_at__gte=now - QUERY_AFTER).exists():
-        raise PayError('You have a payment waiting. Check your phone and enter your PIN.')
-    q = quote(fare_per_seat, seats)
+    q = quote(fare_per_seat, seats, fee_per_seat)
     try:
         with transaction.atomic():
-            # The trip row lock every booking path takes first: the last seat has one buyer.
             locked = Trip.objects.select_for_update(of=('self',)).get(pk=trip.pk)
+            if session_id:
+                same = UssdPayment.objects.filter(session_id=session_id).first()
+                if same is not None:
+                    return same
+            mine = UssdPayment.objects.filter(phone=phone)
+            if mine.filter(status='pending', created_at__gte=now - QUERY_AFTER).exists():
+                raise PayError('You have a payment waiting. Check your phone and enter your PIN.')
+            if mine.filter(created_at__gte=now - timedelta(hours=1)).count() >= PHONE_PER_HOUR:
+                raise PayError('Too many payment requests for this number. Try again in an hour.')
             left = seats_left(locked)
             if seats > left:
                 raise PayError(f'Only {left} seats are left on {bus.bus_number}.')
@@ -175,6 +180,8 @@ def settle(payment_id, receipt=''):
             return row.status
         row.result_code, row.result_desc, row.last_queried_at = code, desc, now
         row.status = 'paid' if code == 0 else 'failed'
+        if code == 0 and Trip.objects.filter(pk=row.trip_id, status='cancelled').exists():
+            row.status = 'refund_due'   # paid after the company cancelled the trip
         fields = ['result_code', 'result_desc', 'last_queried_at', 'status']
         if code == 0:
             row.paid_at = now
@@ -183,6 +190,8 @@ def settle(payment_id, receipt=''):
                 row.receipt = receipt
                 fields.append('receipt')
         row.save(update_fields=fields)
+        if row.status == 'refund_due':
+            _alert_refund(row)
         return row.status
 
 
@@ -212,20 +221,96 @@ def on_stk_callback(body):
 
 
 def sweep(now=None):
-    """Cron backstop: query pushes older than 2 minutes, expire the ones Safaricom has no answer
-    for after 10. A push is not expired while Safaricom is unreachable, until an hour has passed."""
+    """Cron backstop: query pushes older than 2 minutes. A push is given up on only when Safaricom has
+    answered with a failure code (settle), or after an hour with no answer at all. "Still processing",
+    HTTP errors and silence are not answers, so a payment that may be paid is never expired early. A push
+    that was never sent (no checkout id) is given up on after 10 minutes."""
     now = now or timezone.now()
     queried = expired = 0
     for row in UssdPayment.objects.filter(status='pending', created_at__lte=now - QUERY_AFTER).order_by('id')[:200]:
         result = settle(row.pk) if row.checkout_request_id else 'pending'
         queried += row.checkout_request_id is not None
         age = now - row.created_at
-        if result == 'unreachable' and age < HARD_EXPIRE_AFTER:
-            continue
-        if result in ('pending', 'unreachable') and age >= EXPIRE_AFTER:
+        limit = HARD_EXPIRE_AFTER if row.checkout_request_id else EXPIRE_AFTER
+        if result in ('pending', 'unreachable') and age >= limit:
             expired += UssdPayment.objects.filter(pk=row.pk, status='pending').update(
                 status='expired', result_desc='no answer from M-Pesa')
     return queried, expired
+
+
+# ------------------------------------------------------------------ money we cannot turn into a seat
+
+def _alert_refund(row):
+    """Tell the company's managers and the platform admin that a USSD fare must be sent back by hand."""
+    text = f'USSD fare KES {row.amount} for bus {row.bus.bus_number} must be refunded by hand (M-Pesa {row.receipt or "ref unknown"}).'
+    def send():
+        try:
+            from notifications import push
+            from notifications.sms import send_admin_alert_sms
+            users = get_user_model().objects
+            managers = users.filter(role='company_manager', company_id=row.company_id).values_list('id', flat=True)
+            admins = users.filter(is_superuser=True).values_list('id', flat=True)
+            push.notify_users(list(managers), 'USSD fare to refund', text, url='/company-manager/fleet-desk', tag=f'ussd-refund-{row.pk}')
+            push.notify_users(list(admins), 'USSD fare to refund', text, url='/platform-admin/paybill', tag=f'ussd-refund-{row.pk}')
+            send_admin_alert_sms(text)
+        except Exception:
+            log.exception('USSD refund alert failed')
+    transaction.on_commit(send)
+
+
+def _credit_late(payment_id, trans_id):
+    """Safaricom says a push we gave up on was paid. The seat goes back to the passenger if it is still
+    free, else the fare waits for a person to refund it. Never dropped."""
+    with transaction.atomic():
+        row = UssdPayment.objects.get(pk=payment_id)
+        trip = Trip.objects.select_for_update(of=('self',)).get(pk=row.trip_id)   # trip lock first, like every booking
+        row = UssdPayment.objects.select_for_update(of=('self',)).select_related('bus').get(pk=payment_id)
+        if row.status not in ('failed', 'expired'):
+            return row.status
+        if trip.status == 'cancelled':
+            row.status = 'refund_due'
+        elif row.seats <= seats_left(trip):
+            row.status = 'paid'
+        else:
+            row.status = 'review'
+        row.result_desc = 'paid after we had given up on the push'
+        fields = ['status', 'result_desc']
+        if row.status == 'paid':
+            row.paid_at = timezone.now()
+            fields.append('paid_at')
+        if cash.MPESA_RE.fullmatch(trans_id) and not UssdPayment.objects.filter(receipt=trans_id).exists():
+            row.receipt = trans_id
+            fields.append('receipt')
+        row.save(update_fields=fields)
+        if row.status != 'paid':
+            _alert_refund(row)
+        return row.status
+
+
+def hold_refunds(trip):
+    """The company cancelled `trip`: every USSD fare paid for it is now owed back. Call inside the atomic
+    block that cancels the trip. No automatic reversal: a person sends the money and records it."""
+    rows = list(UssdPayment.objects.select_for_update(of=('self',)).select_related('bus')
+                .filter(trip=trip, status='paid'))
+    for row in rows:
+        row.status, row.result_desc = 'refund_due', 'trip cancelled'
+        row.save(update_fields=['status', 'result_desc'])
+        _alert_refund(row)
+    return len(rows)
+
+
+def mark_refunded(payment_id, actor, note):
+    """A person sent the money back by hand."""
+    with transaction.atomic():
+        row = UssdPayment.objects.select_for_update(of=('self',)).filter(pk=payment_id).first()
+        if row is None:
+            raise ReviewError('Payment not found.', 404)
+        if row.status not in REFUND_STATUSES:
+            raise ReviewError(f'This payment is already {row.status}.', 409)
+        row.status, row.refunded_by, row.refunded_at, row.note = 'refunded', actor, timezone.now(), note
+        row.save(update_fields=['status', 'refunded_by', 'refunded_at', 'note'])
+        log.info('USSD payment %s refunded by hand, recorded by user %s', row.pk, actor.pk)
+        return row
 
 
 # ------------------------------------------------------------------ Paybill (C2B)
@@ -235,15 +320,17 @@ def _money(value):
         amount = Decimal(str(value).strip()).quantize(cash.CENT)
     except (InvalidOperation, ValueError):
         return None
-    return amount if Decimal(0) < amount < Decimal('100000000') else None
+    return amount if amount.is_finite() and Decimal(0) < amount < Decimal('100000000') else None
 
 
-def _stk_payment_for(bill_ref, trans_id):
-    """Is this Paybill payment one of our own STK pushes? By its PF-<id> reference, or by its receipt."""
+def _stk_payment_for(bill_ref, trans_id, amount=None):
+    """The USSD payment this Paybill payment is the money of: by its PF-<id> reference and the same amount,
+    or by its receipt. A fleet number that happens to look like PF-<id> is only taken for one when a payment
+    with that id and amount exists."""
     m = STK_REF.fullmatch(bill_ref)
-    if m:
-        return UssdPayment.objects.filter(pk=int(m.group(1))).exists()
-    return UssdPayment.objects.filter(receipt=trans_id).exists() if trans_id else False
+    if m and amount is not None:
+        return UssdPayment.objects.filter(pk=int(m.group(1)), amount=amount).first()
+    return UssdPayment.objects.filter(receipt=trans_id).first() if trans_id else None
 
 
 def _buses_for(bill_ref):
@@ -254,13 +341,15 @@ def _buses_for(bill_ref):
 def validate_c2b(body):
     """True when the payment should be taken: one of our STK pushes, or an account that is exactly one bus."""
     ref = str(body.get('BillRefNumber') or '').strip()[:40]
-    if _money(body.get('TransAmount')) is None:
+    amount = _money(body.get('TransAmount'))
+    if amount is None:
         return False
-    return _stk_payment_for(ref, '') or len(_buses_for(ref)) == 1
+    return _stk_payment_for(ref, '', amount) is not None or len(_buses_for(ref)) == 1
 
 
-def on_c2b_confirmation(body, trusted_ip):
-    """Store the payment, then book it. Returns the receipt, or None for a body with no usable TransID/amount."""
+def store_c2b(body):
+    """Keep a Paybill payment as it came: (receipt, trans_id, amount, bill_ref), or None for a body with no
+    usable TransID/amount. Nothing is booked."""
     trans_id = str(body.get('TransID') or '').strip().upper()
     amount = _money(body.get('TransAmount'))
     if not cash.MPESA_RE.fullmatch(trans_id) or amount is None:
@@ -269,30 +358,56 @@ def on_c2b_confirmation(body, trusted_ip):
     bill_ref = str(body.get('BillRefNumber') or '').strip()[:40]
     receipt, _ = C2BReceipt.objects.get_or_create(trans_id=trans_id, defaults={
         'amount': amount, 'bill_ref': bill_ref, 'raw': {k: v for k, v in body.items() if k != 'MSISDN'}})
-    if receipt.status != 'new':
-        return receipt   # the same TransID again
-    if _stk_payment_for(bill_ref, trans_id):
+    return receipt, trans_id, amount, bill_ref
+
+
+def on_c2b_confirmation(body, trusted_ip):
+    """Store the payment, then book it. Returns the receipt, or None for a body with no usable TransID/amount."""
+    stored = store_c2b(body)
+    if stored is None:
+        return None
+    receipt, trans_id, amount, bill_ref = stored
+    # One delivery at a time per TransID: Safaricom may send the same confirmation twice at once.
+    with transaction.atomic():
+        receipt = C2BReceipt.objects.select_for_update(of=('self',)).get(pk=receipt.pk)
+        if receipt.status != 'new':
+            return receipt   # the same TransID again
+        return _route_c2b(receipt, trans_id, amount, bill_ref, trusted_ip)
+
+
+def _route_c2b(receipt, trans_id, amount, bill_ref, trusted_ip):
+    buses = _buses_for(bill_ref)
+    stk = _stk_payment_for(bill_ref, trans_id, amount)
+    if stk is not None and (stk.receipt == trans_id or not buses):
         # Our own STK pushes are reported here too. They are USSD fares, not conductor remittances.
+        # Money for a push we had given up on is credited now, or sent to a person.
+        if stk.status in ('failed', 'expired'):
+            _credit_late(stk.pk, trans_id)
         C2BReceipt.objects.filter(pk=receipt.pk).update(status='stk')
         receipt.status = 'stk'
         return receipt
-    buses = _buses_for(bill_ref)
-    if len(buses) != 1:
-        receipt.status = 'ambiguous' if buses else 'unmatched'
+    if stk is not None or len(buses) != 1:   # a fleet number that looks like a push reference: a person decides
+        receipt.status = 'ambiguous' if buses or stk is not None else 'unmatched'
         receipt.save(update_fields=['status'])
         return receipt
     return _book_remittance(receipt, buses[0], trusted_ip)
 
 
 def _book_remittance(receipt, bus, trusted_ip):
+    row = None
     with transaction.atomic():
         found = CashRemittance.objects.filter(company_id=bus.company_id, mpesa_ref=receipt.trans_id).first()
         if found is None:
-            row = CashRemittance.objects.create(company_id=bus.company_id, bus=bus, amount=receipt.amount,
-                                                mpesa_ref=receipt.trans_id)
-        elif found.bus_id == bus.pk and found.amount == receipt.amount and found.status != 'rejected':
+            try:
+                with transaction.atomic():
+                    found = row = CashRemittance.objects.create(
+                        company_id=bus.company_id, bus=bus, amount=receipt.amount, mpesa_ref=receipt.trans_id)
+            except IntegrityError:   # the conductor claimed this code at the same moment
+                found = CashRemittance.objects.filter(company_id=bus.company_id, mpesa_ref=receipt.trans_id).first()
+        if row is None and found is not None and found.bus_id == bus.pk and found.amount == receipt.amount \
+                and found.status != 'rejected':
             row = found   # the conductor already claimed this code: the same payment, now proven
-        else:
+        if row is None:
             receipt.bus, receipt.status = bus, 'conflict'
             receipt.save(update_fields=['bus', 'status'])
             return receipt
@@ -310,6 +425,7 @@ def _book_remittance(receipt, bus, trusted_ip):
 
 # ------------------------------------------------------------------ the platform admin's review
 
+REFUND_STATUSES = ('review', 'refund_due')
 OPEN_C2B = ('new', 'unmatched', 'ambiguous', 'conflict')
 REVIEW_C2B = OPEN_C2B + ('claimed',)
 SETTLING = timedelta(minutes=2)   # a 'new' receipt this young is still being booked by its callback

@@ -17,7 +17,11 @@ async function open(page, calls) {
     if (pathname === '/api/users/profile/') return json(route, { user: admin });
     if (pathname === '/api/fleet/platform/c2b/') return json(route, { results: rows, next_before: null, counts: { unmatched: 1, claimed: 1 } });
     if (pathname === '/api/fleet/platform/c2b/buses/') return json(route, { results: [{ id: 4, bus_number: 'KBE465S', company: 'Alpha SACCO' }] });
-    if (pathname.startsWith('/api/fleet/platform/c2b/')) { calls.push([pathname, route.request().postDataJSON()]); return json(route, rows[0]); }
+    if (pathname === '/api/fleet/platform/ussd-refunds/') {
+      return json(route, { results: [{ id: 7, amount: '200.00', seats: 2, status: 'refund_due', receipt: 'NLJ7RT61SV', phone_end: '678',
+        bus_number: 'KBE465S', company: 'Alpha SACCO', route: 'CBD - Rongai', departure_at: at, created_at: at, reason: 'trip cancelled' }] });
+    }
+    if (pathname.startsWith('/api/fleet/platform/')) { calls.push([pathname, route.request().postDataJSON()]); return json(route, rows[0]); }
     return json(route, []);
   });
   await page.addInitScript((user) => { localStorage.setItem('user_session', JSON.stringify(user)); }, admin);
@@ -52,4 +56,18 @@ test('resolving needs a note', async ({ page }) => {
   await dialog.getByLabel('What happened').fill('Refunded by hand');
   await dialog.getByRole('button', { name: 'Mark resolved' }).click();
   await expect.poll(() => calls).toEqual([['/api/fleet/platform/c2b/12/resolve/', { note: 'Refunded by hand' }]]);
+});
+
+test('USSD fares owed back are listed and recorded with a note', async ({ page }) => {
+  const calls = [];
+  await open(page, calls);
+  const row = page.getByRole('row').filter({ hasText: 'NLJ7RT61SV' });
+  await expect(row).toContainText('KES 200.00');
+  await expect(row).toContainText('The company cancelled the trip');
+  await row.getByRole('button', { name: 'Record refund' }).click();
+  const dialog = page.getByRole('dialog', { name: /Record refund of KES 200.00/ });
+  await expect(dialog.getByRole('button', { name: 'Record refund' })).toBeDisabled();
+  await dialog.getByLabel('How it was sent back').fill('Sent by M-Pesa');
+  await dialog.getByRole('button', { name: 'Record refund' }).click();
+  await expect.poll(() => calls).toEqual([['/api/fleet/platform/ussd-refunds/7/refunded/', { note: 'Sent by M-Pesa' }]]);
 });

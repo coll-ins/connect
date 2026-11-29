@@ -304,9 +304,12 @@ class FareChange(Immutable):
 
 class UssdPayment(models.Model):
     """A seat payment started from a USSD menu. It is credited only when an STK query
-    confirms it: pending -> paid | failed | expired, and never back."""
+    confirms it: pending -> paid | failed | expired. Money taken for a seat we cannot give is
+    review (it arrived late and the seat is gone) or refund_due (the trip was cancelled); a person
+    sends it back by hand and records it as refunded."""
 
-    STATUSES = [(s, s.title()) for s in ('pending', 'paid', 'failed', 'expired')]
+    STATUSES = [(s, s.replace('_', ' ').title()) for s in
+                ('pending', 'paid', 'failed', 'expired', 'review', 'refund_due', 'refunded')]
 
     company = models.ForeignKey('companies.Company', on_delete=models.PROTECT, related_name='ussd_payments')
     bus = models.ForeignKey('buses.Bus', on_delete=models.PROTECT, related_name='ussd_payments')
@@ -326,6 +329,10 @@ class UssdPayment(models.Model):
     merchant_request_id = models.CharField(max_length=64, blank=True, default='')
     status = models.CharField(max_length=10, choices=STATUSES, default='pending')
     receipt = models.CharField(max_length=10, blank=True, default='')
+    refunded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                    on_delete=models.SET_NULL, related_name='+')
+    refunded_at = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=200, blank=True, default='')
     result_code = models.IntegerField(null=True, blank=True)
     result_desc = models.CharField(max_length=200, blank=True, default='')
     created_at = models.DateTimeField(default=timezone.now)

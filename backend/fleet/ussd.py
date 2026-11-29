@@ -6,8 +6,11 @@ Screens are at most 160 characters. A list that does not fit one screen continue
 import logging
 import re
 
+from django.conf import settings
+from django.core.cache import cache
+
 from buses.models import Bus, fleet_key
-from companies.models import Company
+from companies.models import Company, PickupStage
 
 from . import pay
 
@@ -75,6 +78,23 @@ def _next(parts, screen):
     return parts.pop(0).strip()
 
 
+def _pinned_stops(session_id, bus, trip, origin):
+    """[(stop, fare per seat, fee per seat)] for the destination list. The first time a session asks, the list
+    and its prices are kept for 15 minutes, so a number chosen from one screen means the same stop and the same
+    price on the next, whatever changes meanwhile. Without a session id nothing is kept."""
+    key = f'ussd:{session_id}:{bus.pk}:{trip.pk}:{origin.pk}' if session_id else None
+    pinned = cache.get(key) if key else None
+    if pinned:
+        by_id = PickupStage.objects.in_bulk([i for i, _, _ in pinned])
+        if all(i in by_id for i, _, _ in pinned):
+            return [(by_id[i], fare, fee) for i, fare, fee in pinned]
+    fee = int(pay._whole(settings.USSD_FEE_PER_SEAT))
+    stops = [(stage, fare, fee) for stage, fare in pay.fares_from(trip, origin)]
+    if key and stops:
+        cache.set(key, [(stage.pk, int(fare), fee) for stage, fare, fee in stops], 900)
+    return stops
+
+
 def _flow(parts, phone, session_id):
     companies = list(Company.objects.filter(buses__is_active=True, buses__fleet_key__isnull=False)
                      .distinct().order_by('name', 'id')[:90])
@@ -92,11 +112,11 @@ def _flow(parts, phone, session_id):
     if found is None:
         _end(f'Bus {bus.bus_number} has no trip running now.')
     trip, origin = found
-    stops = pay.fares_from(trip, origin)
+    stops = _pinned_stops(session_id, bus, trip, origin)
     if not stops:
         _end(f'Bus {bus.bus_number} has no stops to pay for.')
-    dest, fare = stops[_choose(f'{bus.bus_number} from {_short(origin.name, 20)}\nTo:',
-                               [f'{_short(s.name, 16)} KES {f}' for s, f in stops], parts)]
+    dest, fare, fee_each = stops[_choose(f'{bus.bus_number} from {_short(origin.name, 20)}\nTo:',
+                               [f'{_short(s.name, 16)} KES {f}' for s, f, _ in stops], parts)]
 
     seats = _next(parts, 'How many seats? (1-9)')
     if not (seats.isdigit() and seats.isascii() and 1 <= int(seats) <= pay.MAX_SEATS):
@@ -105,7 +125,7 @@ def _flow(parts, phone, session_id):
     if seats > pay.seats_left(trip):
         _end(f'Only {pay.seats_left(trip)} seats are left on {bus.bus_number}.')
 
-    q = pay.quote(fare, seats)
+    q = pay.quote(fare, seats, fee_each)
     answer = _next(parts, (
         f'{bus.bus_number} to {_short(dest.name, 16)}\n{seats} seat{"s" if seats > 1 else ""} KES {q["fare"]}\n'
         f'Connect fee KES {q["fee"]}\nTotal KES {q["amount"]}\n1. Pay  2. Cancel'))
@@ -114,9 +134,11 @@ def _flow(parts, phone, session_id):
     if answer == '2':
         _end('Cancelled.')
     try:
-        row = pay.start_payment(bus, trip, origin, dest, fare, seats, phone, session_id)
+        row = pay.start_payment(bus, trip, origin, dest, fare, seats, phone, session_id, fee_each)
     except pay.PayError as exc:
         _end(str(exc))
+    if row.status != 'pending':
+        _end('That payment did not go through. Dial again to try again.')
     _end(f'Check your phone and enter your M-Pesa PIN to pay KES {int(row.amount)}.')
 
 

@@ -1,3 +1,5 @@
+/* Space between groups is larger than inside them. */
+.pb-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 48px; }
 .pb { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; color: var(--text); }
 .pb h2 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
 .pb-note { margin: 0; max-width: 65ch; color: var(--text-2); font-size: 14px; }
@@ -38,3 +40,4 @@
   .pb-table .pb-status, .pb-table .pb-act { grid-column: 1 / -1; }
   .pb-table .pb-act .btn { flex: 1 1 auto; }
 }
+.pb-table td small { display: block; color: var(--text-3); font-size: 12px; }

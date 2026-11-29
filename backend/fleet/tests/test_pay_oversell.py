@@ -16,7 +16,7 @@ from companies.models import Trip
 from fleet import pay
 from fleet.models import UssdPayment
 
-from .test_pay import PHONE, PayWorld
+from .test_pay import PayWorld
 from .test_queue_races import race
 
 D = Decimal

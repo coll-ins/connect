@@ -105,6 +105,7 @@ CLASSIFICATION = {
     'fleet:desk': COMPANY, 'fleet:my-cash': OWN, 'fleet:shift-count': OWN, 'fleet:shift-close': OWN,
     'fleet:remit': OWN,
     'fleet:c2b-list': ADMIN, 'fleet:c2b-buses': ADMIN, 'fleet:c2b-assign': ADMIN, 'fleet:c2b-resolve': ADMIN,
+    'fleet:ussd-refunds': ADMIN, 'fleet:ussd-refunded': ADMIN,
     'pay:stk-callback': INBOUND, 'pay:c2b-validate': INBOUND, 'pay:c2b-confirm': INBOUND, 'pay:ussd': INBOUND,
     'fleet:my-queue': OWN, 'fleet:queue-reserve': OWN, 'fleet:queue-leave': OWN, 'fleet:queue-ack': OWN,
 }

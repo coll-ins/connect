@@ -19,10 +19,10 @@ from django.utils import timezone
 from io import StringIO
 
 from bookings.services import NotEnoughSeats, reserve_seats
-from fleet import cash, daraja, pay, ussd
+from fleet import cash, daraja, pay
 from fleet.models import C2BReceipt, CashRemittance, RouteStopFare, UssdPayment
 
-from .test_pay import CONFIG, DJ, OTHER_IP, PHONE, SAFARICOM_IP, USSD_T, PayWorld, reply
+from .test_pay import DJ, OTHER_IP, PHONE, USSD_T, PayWorld, reply
 from .test_queue_races import race
 
 LOW_ID = itertools.count(1)
@@ -277,7 +277,7 @@ class UssdAbuseTests(PayWorld, TestCase):
 
     def test_destination_choice_cannot_shift_to_another_stop_between_screens(self):
         """Choices are indexes into a list rebuilt on each request: deactivate a stop and '1' means another stop."""
-        first = self.dial(f'1*{self.fleet}')
+        first = self.dial(f'1*{self.fleet}', session='S9')   # one AT dialog = one session id
         self.mid.is_active = False
         self.mid.save()
         with pushes():
@@ -290,7 +290,7 @@ class UssdAbuseTests(PayWorld, TestCase):
         other = Company.objects.exclude(pk=self.company.pk).first()
         if other is None:
             self.skipTest('single-company world')
-        with pushes() as push:
+        with pushes():
             self.dial(f'1*{self.fleet}*1*1*1')
         for p in UssdPayment.objects.all():
             self.assertEqual(p.company_id, p.bus.company_id)
@@ -436,7 +436,7 @@ class SecretLeakTests(PayWorld, TestCase):
                         daraja.stk_push('254712345678', D(100), 'PF-1')
                     except daraja.DarajaError as exc:
                         stream.write(str(exc) + repr(exc))
-            with mock.patch('fleet.daraja.requests.post', side_effect=__import__('requests').ConnectionError(f'x TOKEN-ABC test-secret')):
+            with mock.patch('fleet.daraja.requests.post', side_effect=__import__('requests').ConnectionError('x TOKEN-ABC test-secret')):
                 try:
                     daraja.stk_push('254712345678', D(100), 'PF-1')
                 except daraja.DarajaError as exc:
@@ -470,7 +470,8 @@ class GuardBypassTests(TestCase):
         """DARAJA_ENV defaults to sandbox; sandbox 'pays' for anyone, so a prod box left on it hands out free seats."""
         from connect.test_settings import PROD_ENV, load_settings
         from .test_pay_settings import DARAJA, USSD
-        proc = load_settings({**PROD_ENV, **DARAJA, **USSD})
+        sandbox = {k: v for k, v in DARAJA.items() if k != 'DARAJA_ENV'}   # the shared fixture now sets production
+        proc = load_settings({**PROD_ENV, **sandbox, **USSD})
         self.assertNotEqual(proc.returncode, 0, 'prod started with DARAJA_ENABLED and DARAJA_ENV=sandbox')
 
     def test_production_refuses_a_callback_token_that_cannot_sit_in_a_url_path(self):

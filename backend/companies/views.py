@@ -409,9 +409,7 @@ def get_trips(request, company_id=None, route_id=None, *args, **kwargs):
     from django.db.models import Count as _Count, OuterRef as _OuterRef, Subquery as _Subquery, Sum as _Sum
     from bookings.models import SeatAssignment
     from django.db.models.functions import Coalesce as _Coalesce
-    from bookings.services import active_seat_q
-    from fleet.models import UssdPayment
-    from fleet.pay import ussd_live_q
+    from bookings.services import active_seat_q, ussd_seats_annotation
     queryset = Trip.objects.select_related(
         'route',
         'driver',
@@ -432,13 +430,7 @@ def get_trips(request, company_id=None, route_id=None, *args, **kwargs):
             0,
         ),
         # USSD seats, paid or being paid (same rule as seats_taken).
-        ussd_annot=_Coalesce(
-            _Subquery(
-                UssdPayment.objects.filter(ussd_live_q(), trip=_OuterRef('pk'))
-                .values('trip').annotate(n=_Sum('seats')).values('n')
-            ),
-            0,
-        ),
+        ussd_annot=ussd_seats_annotation(),
     )
 
     user = request.user
@@ -798,6 +790,9 @@ def update_trip_status(request, trip_id, *args, **kwargs):
 
             from bookings.services import cancel_trip_bookings
             cancelled_bookings = cancel_trip_bookings(trip, refund_claims)
+            # USSD fares are not bookings: they are marked as owed back and the managers and admin are told.
+            from fleet.pay import hold_refunds
+            hold_refunds(trip)
 
         if new_status == 'completed' and current_status != 'completed':
             # Same closing rule as the driver's End trip: nobody stays stuck
