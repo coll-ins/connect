@@ -104,6 +104,7 @@ CLASSIFICATION = {
     'fleet:remit-confirm': COMPANY, 'fleet:remit-reject': COMPANY, 'fleet:spot-check': COMPANY,
     'fleet:desk': COMPANY, 'fleet:my-cash': OWN, 'fleet:shift-count': OWN, 'fleet:shift-close': OWN,
     'fleet:remit': OWN,
+    'pay:stk-callback': INBOUND, 'pay:c2b-validate': INBOUND, 'pay:c2b-confirm': INBOUND, 'pay:ussd': INBOUND,
     'fleet:my-queue': OWN, 'fleet:queue-reserve': OWN, 'fleet:queue-leave': OWN, 'fleet:queue-ack': OWN,
 }
 
